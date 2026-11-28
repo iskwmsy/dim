@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- dim v20261128b -->
+<!-- dim v20261128q -->
 
 <!--
   MIT License
@@ -7544,6 +7544,20 @@
             <input type="number" id="camRollInput" step="1" value="0" title="Roll: turns the camera's picture on the paper, in degrees (positive = counter-clockwise); 2D Mode objects stay straight. Reset View (0) returns it to 0" />
           </div>
         </div>
+        <!-- CAMERA SHIFT (v20261128h, PLAN-camera-shift-261128): the picture of the 3D scene moved on the paper, after the roll (2D Mode objects stay) -->
+        <div class="xyz-row" id="camShiftRow">
+          <label>Shift</label>
+          <div class="xyz-inputs">
+            <div class="xyz-field">
+              <span class="xyz-col-label">X</span>
+              <input type="number" id="camShiftXInput" step="10" value="0" title="Shift: moves the camera's picture on the paper, in px (the paper is 1000 wide); nothing in the picture changes. 2D Mode objects stay. Reset View (0) returns it to 0" />
+            </div>
+            <div class="xyz-field">
+              <span class="xyz-col-label">Y</span>
+              <input type="number" id="camShiftYInput" step="10" value="0" title="Shift: moves the camera's picture on the paper, in px (the paper is 1000 wide); nothing in the picture changes. 2D Mode objects stay. Reset View (0) returns it to 0" />
+            </div>
+          </div>
+        </div>
         <!-- Pan / Tilt -->
         <div class="xyz-row">
           <label>Offset</label>
@@ -7568,11 +7582,11 @@
             <div class="xyz-inputs">
               <div class="xyz-field" id="camVanishXField">
                 <span class="xyz-col-label">X</span>
-                <input type="number" id="camVanishXInput" step="10" value="0" title="Where the vanishing point sits on the paper, from its centre (the paper is 1000 wide). Editing it moves the eye; the plane through the target does not move" />
+                <input type="number" id="camVanishXInput" step="10" value="0" title="Where the vanishing point sits on the paper, from its centre (the paper is 1000 wide) - measured from the target's picture, which is the centre while Shift is 0. Editing it moves the eye; the plane through the target does not move" />
               </div>
               <div class="xyz-field">
                 <span class="xyz-col-label">Y</span>
-                <input type="number" id="camVanishYInput" step="10" value="0" title="Where the vanishing point sits on the paper, from its centre (the paper is 1000 wide). Editing it moves the eye; the plane through the target does not move" />
+                <input type="number" id="camVanishYInput" step="10" value="0" title="Where the vanishing point sits on the paper, from its centre (the paper is 1000 wide) - measured from the target's picture, which is the centre while Shift is 0. Editing it moves the eye; the plane through the target does not move" />
               </div>
             </div>
           </div>
@@ -7581,6 +7595,16 @@
             <div class="xyz-inputs">
               <div class="xyz-field">
                 <input type="number" id="camDistPointInput" step="10" min="1" value="1000" title="How far the distance point is from the vanishing point: small = depth shrinks fast, large = flat. The plane through the target does not move" />
+              </div>
+            </div>
+          </div>
+          <!-- VP PLANE (v20261128i, PLAN-vp-plane-depth-and-channels-261128 P1): the true-size plane's depth (Camera.vpPlaneRead / vpPlaneWrite) -->
+          <div class="xyz-row">
+            <label id="camVpPlaneLabel" for="camVpPlaneInput" title="The picture plane: art at this depth is drawn true size and does not move when Dist Pt or the vanishing point change. Changing it moves the camera along the depth axis; Vanish and Dist Pt stay. Measured from where the orbit started, toward the eye">Plane</label>
+            <div class="xyz-inputs">
+              <div class="xyz-field">
+                <span class="xyz-col-label">Depth</span>
+                <input type="number" id="camVpPlaneInput" step="0.1" value="0" title="The picture plane: art at this depth is drawn true size and does not move when Dist Pt or the vanishing point change. Changing it moves the camera along the depth axis; Vanish and Dist Pt stay. Measured from where the orbit started, toward the eye" />
               </div>
             </div>
           </div>
@@ -13061,7 +13085,9 @@
     const camFocalRow = document.getElementById('camFocalRow');
     const camAzimuthInput = document.getElementById('camAzimuthInput');
     const camRollInput = document.getElementById('camRollInput');   // (v20261115n, V5)
+    const camShiftXInput = document.getElementById('camShiftXInput'), camShiftYInput = document.getElementById('camShiftYInput');   // CAMERA SHIFT (v20261128h)
     const camVanishXInput = document.getElementById('camVanishXInput'), camVanishYInput = document.getElementById('camVanishYInput'), camDistPointInput = document.getElementById('camDistPointInput');   // VANISHING POINT V3 (v20261127m)
+    const camVpPlaneInput = document.getElementById('camVpPlaneInput');   // VP PLANE (v20261128i, P1)
     const camElevationInput = document.getElementById('camElevationInput');
     const camPanInput = document.getElementById('camPanInput');
     const camTiltInput = document.getElementById('camTiltInput');
@@ -13077,7 +13103,9 @@
       camPanInput, camTiltInput,
       camNameInput, camObliqueAngleInput, camObliqueScaleInput,
       camRollInput,   // (v20261115n, V5)
-      camVanishXInput, camVanishYInput, camDistPointInput   // VANISHING POINT V3 (v20261127m): not CAM_FIELDS, not Auto-Key's roll - the pose's channels carry them
+      camShiftXInput, camShiftYInput,   // CAMERA SHIFT (v20261128h)
+      camVanishXInput, camVanishYInput, camDistPointInput,   // VANISHING POINT V3 (v20261127m): not CAM_FIELDS, not Auto-Key's roll - the pose's channels carry them
+      camVpPlaneInput   // VP PLANE (v20261128i, P1): the same - the timeline's vpPlane channel is P2's
     ];
 
     // Prevent keydown propagation for all camera inputs
@@ -13096,16 +13124,9 @@
         if (cam.lock) return;
         pushCameraUndoStateCoalesced();
         const newValue = parseFloat(camTruckInput.value) || 0;
-        const displacement = vectorSubtract(cam.target, cam.initialTarget);
-        const zAxis = vectorNormalize(vectorSubtract(cam.position, cam.target));
-        const rightAxis = vectorNormalize(vectorCross(cam.up, zAxis));
-        const currentTruck = vectorDot(displacement, rightAxis);
-        const delta = newValue - currentTruck;
-        const moveVector = vectorScale(rightAxis, delta);
-        cam.position = vectorAdd(cam.position, moveVector);
-        cam.target = vectorAdd(cam.target, moveVector);
-        // AUTO-KEY (v20260721q): deliberate panel edit — creates on touch
-        if (typeof tlAutoKeyProps === 'function' && cam === activeCamera) tlAutoKeyProps('__camera__', ['truck']);
+        cam.truckSet('truck', newValue);   // TRUCK AXES (v20261128j): in a mode on the paper's right
+        // AUTO-KEY (v20260721q): deliberate panel edit — creates on touch. In a mode (v20261128j) the triple: truck, pedestal and the plane are one target
+        if (typeof tlAutoKeyProps === 'function' && cam === activeCamera) tlAutoKeyProps('__camera__', cam._vpFrame() ? VP_TRIPLE : ['truck']);
         requestRender();
       });
     }
@@ -13117,17 +13138,9 @@
         if (cam.lock) return;
         pushCameraUndoStateCoalesced();
         const newValue = parseFloat(camPedestalInput.value) || 0;
-        const displacement = vectorSubtract(cam.target, cam.initialTarget);
-        const zAxis = vectorNormalize(vectorSubtract(cam.position, cam.target));
-        const rightAxis = vectorNormalize(vectorCross(cam.up, zAxis));
-        const upAxis = vectorNormalize(vectorCross(zAxis, rightAxis));
-        const currentPedestal = vectorDot(displacement, upAxis);
-        const delta = newValue - currentPedestal;
-        const moveVector = vectorScale(upAxis, delta);
-        cam.position = vectorAdd(cam.position, moveVector);
-        cam.target = vectorAdd(cam.target, moveVector);
-        // AUTO-KEY (v20260721q): deliberate panel edit — creates on touch
-        if (typeof tlAutoKeyProps === 'function' && cam === activeCamera) tlAutoKeyProps('__camera__', ['pedestal']);
+        cam.truckSet('pedestal', newValue);   // TRUCK AXES (v20261128j): in a mode on the paper's up
+        // AUTO-KEY (v20260721q): deliberate panel edit — creates on touch. In a mode (v20261128j) the triple
+        if (typeof tlAutoKeyProps === 'function' && cam === activeCamera) tlAutoKeyProps('__camera__', cam._vpFrame() ? VP_TRIPLE : ['pedestal']);
         requestRender();
       });
     }
@@ -13138,11 +13151,9 @@
         if (cam.lock) return;
         pushCameraUndoState();
         CameraFly.run(cam, () => {   // CAMERA FLY (v20261105a): the write below is the end pose; the auto-key inside reads it
-          const displacement = vectorSubtract(cam.target, cam.initialTarget);
-          cam.position = vectorSubtract(cam.position, displacement);
-          cam.target = [...cam.initialTarget];
-          // AUTO-KEY (v20260721q): reset is a deliberate truck/pedestal edit
-          if (typeof tlAutoKeyProps === 'function' && cam === activeCamera) tlAutoKeyProps('__camera__', ['truck', 'pedestal']);
+          cam.truckReset();   // TRUCK AXES (v20261128j): in a mode the plane is kept
+          // AUTO-KEY (v20260721q): reset is a deliberate truck/pedestal edit (in a mode the triple, v20261128j)
+          if (typeof tlAutoKeyProps === 'function' && cam === activeCamera) tlAutoKeyProps('__camera__', cam._vpFrame() ? VP_TRIPLE : ['truck', 'pedestal']);
         });
         requestRender();
       });
@@ -13182,9 +13193,9 @@
     const CameraFly = {
       _run: null,   // { cam, t0, from, to, d0, d1, q0, q1 }
       get active() { return !!this._run; },
-      _pose: (cam) => ({ position: cam.position.slice(0, 3), target: cam.target.slice(0, 3), up: cam.up.slice(0, 3), orthoZoom: cam.orthoZoom, fovDegrees: cam.fovDegrees, projectionType: cam.projectionType, roll: cam.roll || 0, vp: cam.vp || null, vpN: cam.vpN ? cam.vpN.slice() : null, vpUp: cam.vpUp ? cam.vpUp.slice() : null }),   // roll: v20261115n (V5); vp: v20261127i
-      _put: (cam, p) => { cam.position = p.position.slice(); cam.target = p.target.slice(); cam.up = p.up.slice(); cam.orthoZoom = p.orthoZoom; cam.fovDegrees = p.fovDegrees; cam.projectionType = p.projectionType; cam.roll = p.roll || 0; cam.vp = p.vp || null; cam.vpN = p.vpN ? p.vpN.slice() : null; cam.vpUp = p.vpUp ? p.vpUp.slice() : null; },
-      _same: (a, b) => ['position', 'target', 'up'].every(k => a[k].every((v, i) => v === b[k][i])) && a.orthoZoom === b.orthoZoom && a.fovDegrees === b.fovDegrees && a.projectionType === b.projectionType && (a.roll || 0) === (b.roll || 0) && (a.vp || null) === (b.vp || null) && String(a.vpN) === String(b.vpN) && String(a.vpUp) === String(b.vpUp),
+      _pose: (cam) => ({ position: cam.position.slice(0, 3), target: cam.target.slice(0, 3), up: cam.up.slice(0, 3), orthoZoom: cam.orthoZoom, fovDegrees: cam.fovDegrees, projectionType: cam.projectionType, roll: cam.roll || 0, shift: (cam.shift || [0, 0]).slice(0, 2), vp: cam.vp || null, vpN: cam.vpN ? cam.vpN.slice() : null, vpUp: cam.vpUp ? cam.vpUp.slice() : null }),   // roll: v20261115n (V5); vp: v20261127i; shift: v20261128h
+      _put: (cam, p) => { cam.position = p.position.slice(); cam.target = p.target.slice(); cam.up = p.up.slice(); cam.orthoZoom = p.orthoZoom; cam.fovDegrees = p.fovDegrees; cam.projectionType = p.projectionType; cam.roll = p.roll || 0; cam.shift = (p.shift || [0, 0]).slice(0, 2); cam.vp = p.vp || null; cam.vpN = p.vpN ? p.vpN.slice() : null; cam.vpUp = p.vpUp ? p.vpUp.slice() : null; },
+      _same: (a, b) => ['position', 'target', 'up'].every(k => a[k].every((v, i) => v === b[k][i])) && a.orthoZoom === b.orthoZoom && a.fovDegrees === b.fovDegrees && a.projectionType === b.projectionType && (a.roll || 0) === (b.roll || 0) && String(a.shift || [0, 0]) === String(b.shift || [0, 0]) && (a.vp || null) === (b.vp || null) && String(a.vpN) === String(b.vpN) && String(a.vpUp) === String(b.vpUp),
       // the unit quaternion [x, y, z, w] of the frame whose columns are right r, up e, back n (Shepperd's branches)
       _quat: (r, e, n) => {
         const m00 = r[0], m01 = e[0], m02 = n[0], m10 = r[1], m11 = e[1], m12 = n[1], m20 = r[2], m21 = e[2], m22 = n[2], tr = m00 + m11 + m22;
@@ -13253,6 +13264,7 @@
         cam.orthoZoom = (r.from.orthoZoom > 0 && r.to.orthoZoom > 0) ? r.from.orthoZoom * Math.pow(r.to.orthoZoom / r.from.orthoZoom, s) : r.from.orthoZoom + (r.to.orthoZoom - r.from.orthoZoom) * s;
         cam.fovDegrees = r.from.fovDegrees + (r.to.fovDegrees - r.from.fovDegrees) * s;
         cam.roll = (r.from.roll || 0) + ((r.to.roll || 0) - (r.from.roll || 0)) * s;   // (v20261115n, V5)
+        { const f = r.from.shift || [0, 0], t = r.to.shift || [0, 0]; cam.shift = [f[0] + (t[0] - f[0]) * s, f[1] + (t[1] - f[1]) * s]; }   // CAMERA SHIFT (v20261128h): as the roll
         this._after(cam);
         return true;
       },
@@ -13453,14 +13465,19 @@
       }
       // the guide of THIS camera ('photo' reads its own letterbox); no guide (none, or a photo guide without a backplate) = the whole paper
       const fg = _frameGuideSize(guide, cam), gx = fg ? fg[0] / FRAME_SIZE : 1, gy = fg ? fg[1] / FRAME_SIZE : 1;
+      // CAMERA SHIFT (v20261128h): the target draws at the shift, so the box is fitted inside the part of the guide on its near side; a
+      // shift past the guide keeps the old fit (the picture is off the guide by the user's own choice). Shift [0, 0]: gx, gy - bit for bit.
+      // On a rolled camera the shift is on the paper and the guide is straight: no unrolling.
+      const sh = cam.shift || [0, 0], gx2 = gx - Math.abs(sh[0]) / (FRAME_SIZE / 2), gy2 = gy - Math.abs(sh[1]) / (FRAME_SIZE / 2);
+      const fx = gx2 > 0.05 ? gx2 : gx, fy = gy2 > 0.05 ? gy2 : gy;
       pushCameraUndoState(label);
       CameraFly.run(cam, () => {   // CAMERA FLY (v20261105a): the closed form below is the END pose; the fly interpolates to it (a snap with the setting off)
         cam.target = c;
         if (lookOnly) cam.position = vectorAdd(c, off);
         else if ((cam.projectionType || projectionType) === 'perspective') {
           const t = Math.tan(cam.fovRadians / 2);
-          cam.position = vectorAdd(c, vectorScale(dir, hz + FRAME_MARGIN * Math.max(hx / (t * gx), hy / (t * gy))));
-        } else { cam.orthoZoom = FRAME_MARGIN * Math.max(hx / gx, hy / gy); cam.position = vectorAdd(c, vectorScale(dir, dist)); }
+          cam.position = vectorAdd(c, vectorScale(dir, hz + FRAME_MARGIN * Math.max(hx / (t * fx), hy / (t * fy))));
+        } else { cam.orthoZoom = FRAME_MARGIN * Math.max(hx / fx, hy / fy); cam.position = vectorAdd(c, vectorScale(dir, dist)); }
       });
       if (cam === activeCamera) _frameMark = { target: c.slice(0, 3), until: performance.now() + FRAME_MARK_MS };   // P-F5 (v20261104f): where the orbit centre went
       updateCameraPanel();
@@ -13613,7 +13630,7 @@
     const _vpMarkDragStart = (e, handle) => {
       const c = activeCamera; if (!c || c.lock) { if (c && c.lock && typeof _camLockedNotice === 'function') _camLockedNotice(); return false; }
       const r0 = c.vpRead(); if (!r0) return false;
-      const d = { cam: c, handle, x0: e.clientX, y0: e.clientY, pose: _vpPoseOf(c), r0 };
+      const d = { cam: c, handle, x0: e.clientX, y0: e.clientY, pose: _vpPoseOf(c), r0, before: getCameraOrbitalState(c) };   // before: VP KEYS (v20261128j)
       if (handle !== 'one') {
         // the two axes on the side in front of the paper, their paper x now (dp x (a . right) / (a . fwd)), and the sign that maps psi to xA
         const fwd = c.paperFwd(), back = c.paperBack(), up = c.paperUp(), rt = vectorNormalize(vectorCross(up, back));
@@ -13630,7 +13647,9 @@
       pushCameraUndoStateCoalesced();
       return true;
     };
-    const _vpMarkDragEnd = () => { if (!_vpMarkDrag) return; _vpMarkDrag = null; if (typeof tlAutoKeyCamera === 'function') tlAutoKeyCamera(); requestRender(); };
+    // VP KEYS (v20261128j): the cross is the Vanish fields' twin - it keys what it changed of the mode's set, as they do (creating on touch with Auto-Key)
+    const _vpMarkDragEnd = () => { const d = _vpMarkDrag; if (!d) return; _vpMarkDrag = null; if (typeof tlAutoKeyCamera === 'function') tlAutoKeyCamera();
+      if (d.cam === activeCamera && d.cam._vpFrame()) tlAutoKeyProps('__camera__', _tlVpKeyProps(d.cam, d.before)); requestRender(); };
     const _vpMarkDragCancel = () => { const d = _vpMarkDrag; if (!d) return false; _vpMarkDrag = null; _vpPoseSet(d.cam, d.pose); if (typeof SubView !== 'undefined' && SubView.markDirty) SubView.markDirty(); requestRender(); return true; };
     // the verbs: Frame Selection falls back to Frame All when nothing is selected (Dimension's rule; the Shift+2 key). `opts` passes { cam, guide }
     // through (v20261104b): the key and the menu frame the ACTIVE camera, the Camera panel's buttons the camera the panel shows (P-F2)
@@ -17624,6 +17643,7 @@
         obliqueScale: cam.obliqueScale
       };
       if (cam.roll) o.roll = cam.roll;   // (v20261115n, V5) absent at 0: byte-identical files and undo states for every straight camera
+      if (cam.shift && (cam.shift[0] || cam.shift[1])) o.shift = cam.shift.slice(0, 2);   // CAMERA SHIFT (v20261128h): absent at 0 - every unshifted camera byte-identical
       if (cam.vp === 'one' || cam.vp === 'two') { o.vp = cam.vp; if (cam.vp === 'one' && cam.vpN && cam.vpUp) { o.vpN = [...cam.vpN]; o.vpUp = [...cam.vpUp]; } }   // VANISHING POINT (v20261127i): absent otherwise - every other camera byte-identical
       // CAMERA MATCH (v20261018x): both keys ABSENT on a camera without them - byte-identical files for everyone else
       { const bp = CameraMatch.backplateOf(cam); if (bp) o.backplate = CameraMatch.serializeBackplate(bp, !!(opts && opts.forFile)); }
@@ -17938,6 +17958,8 @@
           if (camData.obliqueAngle !== undefined) cam.obliqueAngle = camData.obliqueAngle;
           if (camData.obliqueScale !== undefined) cam.obliqueScale = camData.obliqueScale;
           if (typeof camData.roll === 'number' && isFinite(camData.roll)) cam.roll = camData.roll;   // (v20261115n, V5) absent = 0 (the constructor's)
+          // CAMERA SHIFT (v20261128h): two finite numbers, clamped; anything else leaves the constructor's [0, 0]
+          if (Array.isArray(camData.shift) && camData.shift.length === 2 && camData.shift.every(v => typeof v === 'number' && isFinite(v))) cam.shift = camData.shift.map(Camera.clampShift);
           // VANISHING POINT (v20261127i): absent = none. A frame that is not two unit vectors square to each other is taken again from the pose.
           if ((camData.vp === 'one' || camData.vp === 'two') && cam.projectionType === 'perspective') {
             cam.vp = camData.vp;
@@ -18538,6 +18560,7 @@
           if (propKeys.has('target')) return 'Camera target';
           if (propKeys.has('fovDegrees')) return 'Camera FOV';
           if (propKeys.has('roll')) return 'Camera roll';   // ROLL R3 (v20261115p)
+          if (propKeys.has('shift')) return 'Camera shift';   // CAMERA SHIFT (v20261128h)
           if (propKeys.has('name')) return 'Camera rename';
           return 'Camera change';
         }
@@ -24596,6 +24619,25 @@
     };
     // a view matrix turned by the camera's roll (the triads: they read the view's rows - turned, they lean with the picture)
     const rolledViewMatrix = (cam, V) => { if (!(cam && cam.roll)) return V; const [c, sn] = _rollCS(cam); return matrixMultiply([[c, -sn, 0, 0], [sn, c, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], V); };
+    // THE TRIAD'S AXES ARE THE DRAWN ONES (v20261128o; the owner, 2026-11-28: "Yes, all three modes" - 1-Point, 2-Point and Oblique). Each
+    // world axis as the canvas draws a unit step of it from the camera's TARGET, in units of the paper-right step. AxisIndicator reads rows 0 / 1
+    // of the matrix it is given as the 2D arm and row 2 as the depth it sorts and hides by: in a vanishing point mode the view matrix is the
+    // PAPER's frame and the lens shift lives in the projection, in Oblique the shear does - so there the depth axis read (0, 0) and hid while the
+    // art's depth ran to the vanishing point / down the slant. Rows 0 / 1 take s x row 2: in a mode s = (-lx / D, -ly / D) (the picture of
+    // T + a R + b U + c N is ((D a - lx c) / (D - c), (D b - ly c) / (D - c)) / K - at the target d/dc = -lx / D, d/da = 1), in Oblique s =
+    // the projection's own shear (dx, dy) = -scale (cos, sin) of the angle. Row 2 is untouched; the roll after; Camera Shift does not enter
+    // (a translate changes no direction). An arm longer than the triad's (1-Point's Z is |Vanish| / Dist Pt long, an Oblique scale over 1) is
+    // cut to length 1 - only on this path: a rotation's columns are never longer. Perspective / Orthographic (and a mode with the point at the
+    // centre): the view matrix itself, bit for bit. A consumer of the triad calls this, never the view matrix.
+    const triadViewMatrix = (cam) => {
+      const V = cam.createViewMatrix(), F = cam._vpFrame(); let sx = 0, sy = 0;
+      if (F) { sx = -F.lx / F.D; sy = -F.ly / F.D; }
+      else if ((cam.projectionType || projectionType) === 'oblique') { sx = -cam.obliqueScale * Math.cos(cam.obliqueAngle); sy = -cam.obliqueScale * Math.sin(cam.obliqueAngle); }
+      if (!sx && !sy) return rolledViewMatrix(cam, V);
+      const r0 = V[0].map((v, j) => v + sx * V[2][j]), r1 = V[1].map((v, j) => v + sy * V[2][j]);
+      for (let j = 0; j < 3; j++) { const L = Math.hypot(r0[j], r1[j]); if (L > 1) { r0[j] /= L; r1[j] /= L; } }   // the arm's length at most
+      return rolledViewMatrix(cam, [r0, r1, V[2], V[3]]);
+    };
     const unrollScreenDelta = (dx, dy, cam = activeCamera) => {
       if (!(cam && cam.roll)) return [dx, dy];
       const [c, sn] = _rollCS(cam);
@@ -24621,6 +24663,11 @@
     // Orthographic and Oblique keep the old expressions (they were already exact: the reading = the true step there), and wherever the
     // step is undefined worldPerPixelAt IS getPixelToWorldFactor(depth) - every caller passes the depth it passed before.
     const _trueStepCam = (cam) => !!cam && (cam.projectionType || projectionType) === 'perspective';
+    // (v20261128c, PLAN-vp-flat-face-zsort-261128 P1) a camera in 1-Point / 2-Point: a flat path in a z-sorted group carries its screen plane, so
+    // the masks can judge it (its sort key - the depth along the paper's normal - ties a box's sides squared to the paper). Read in Path.draw.
+    const _vpFlatPlanes = (cam) => MaskRender.VP_FLAT_PLANES !== false && !!cam && (cam.projectionType || projectionType) === 'perspective' && (cam.vp === 'one' || cam.vp === 'two');
+    // (v20261128f) does a flat path PAINT a fill (its effective style: a fill that is not none, not fully transparent) - P1's plane is for those only
+    const _flatPaintsFill = (o) => { if (MaskRender.VP_FLAT_FILL === false) return true; const st = getEffectiveStyle(o), f = st && st.fill; if (!f || f === 'none' || f === 'transparent') return false; const op = st['fill-opacity']; return op === undefined || op === null || op === '' || +op > 0; };
     const screenStepAt = (point, dir, cam = activeCamera) => {
       if (!point || !dir) return null;
       const M = matrixMultiply(cam.createProjectionMatrix(), cam.createViewMatrix());
@@ -30309,7 +30356,7 @@
         };
         sceneObjects.forEach(walk);
         if (!targets.length) return;
-        const pass = ++this._passSeq, pose = poseOf(cam), keep = { position: cam.position.slice(), target: cam.target.slice(), up: cam.up.slice(), fovDegrees: cam.fovDegrees, orthoZoom: cam.orthoZoom, projectionType: cam.projectionType, obliqueAngle: cam.obliqueAngle, obliqueScale: cam.obliqueScale, roll: cam.roll || 0, vp: cam.vp, vpN: cam.vpN, vpUp: cam.vpUp };   // roll: v20261115n (V5); vp: v20261127i
+        const pass = ++this._passSeq, pose = poseOf(cam), keep = { position: cam.position.slice(), target: cam.target.slice(), up: cam.up.slice(), fovDegrees: cam.fovDegrees, orthoZoom: cam.orthoZoom, projectionType: cam.projectionType, obliqueAngle: cam.obliqueAngle, obliqueScale: cam.obliqueScale, roll: cam.roll || 0, shift: (cam.shift || [0, 0]).slice(0, 2), vp: cam.vp, vpN: cam.vpN, vpUp: cam.vpUp };   // roll: v20261115n (V5); vp: v20261127i; shift: v20261128h
         const t0 = performance.now(), work = [];
         for (const t of targets) { if (seen.has(t.g)) continue; seen.add(t.g); work.push(this._prepareOne(t, VP, cam, pass)); }
         this.stats.targets += work.length;
@@ -30317,7 +30364,7 @@
         catch (err) { this.stats.errors++; this.stats.lastError = String(err && err.message || err); this.failed = true; console.error('[BooleanPool] the pool failed; the engine runs on the main thread from now on:', err); return; }
         this.pass = pass; this.stats.frames++; this.stats.ms += performance.now() - t0;
         // THE POSE THE FRAME BEGAN WITH: the matrix was made from it, the draw must not read a camera moved since
-        if (poseOf(cam) !== pose) { this._pose = { cam, live: { position: cam.position, target: cam.target, up: cam.up, fovDegrees: cam.fovDegrees, orthoZoom: cam.orthoZoom, projectionType: cam.projectionType, obliqueAngle: cam.obliqueAngle, obliqueScale: cam.obliqueScale, roll: cam.roll || 0, vp: cam.vp, vpN: cam.vpN, vpUp: cam.vpUp } }; Object.assign(cam, keep); this.stats.poseRestored++; }
+        if (poseOf(cam) !== pose) { this._pose = { cam, live: { position: cam.position, target: cam.target, up: cam.up, fovDegrees: cam.fovDegrees, orthoZoom: cam.orthoZoom, projectionType: cam.projectionType, obliqueAngle: cam.obliqueAngle, obliqueScale: cam.obliqueScale, roll: cam.roll || 0, shift: cam.shift, vp: cam.vp, vpN: cam.vpN, vpUp: cam.vpUp } }; Object.assign(cam, keep); this.stats.poseRestored++; }
       },
       async _prepareOne(t, VP, cam, pass) {
         const D = BooleanDraw, g = t.g;
@@ -44284,6 +44331,9 @@
       //   exact rank (entry._prismRank, stamped in Path.draw's z-sort branch); false = the skip of v20261124i (the probe's control)
       PRISM_PAIRS: true,      // (v20261127n) ... and a pair of two RIBBONS too, when the prism pass's 3-ray vote DECIDED that pair (entry._prismDecided);
       //   false = v20261127m, cap pairs only (the probe's control). PLAN-vp-zsort-prism-pairs-261127.
+      VP_FLAT_PLANES: true,   // (v20261128c, PLAN-vp-flat-face-zsort-261128 P1) under 1-Point / 2-Point a flat path in a z-sort carries its screen plane, so this pass judges its pairs (_vpFlatPlanes); false = v20261128b (the probe's control)
+      VP_FLAT_FILL: true,   // (v20261128f) P1's plane only for a flat path that paints a fill (_flatPaintsFill); false = v20261128e (an unfilled one masked the faces behind it)
+      OOF_KEEP: true,   // (v20261128g) an entry whose pair overlaps OUTSIDE the frame (the buffer's domain) is kept, not pruned by the buffer (entryNeeded); false = v20261128f
       SAME_OWNER_CONST: true, // v20260805j: let an object's OWN faces mask each
       SAME_OWNER_MIN: 8,      //   other when the raster says the emitter's paint
       //   order is decisively wrong — constant order only, never a region.
@@ -44614,6 +44664,9 @@
         const NS = 'http://www.w3.org/2000/svg';
         const RI = RenderIntersections;
         faceList.sort((a, b) => b.z - a.z);          // plain painter: deepest first
+        // (v20261128f) a flowed clean extrusion under a z-sort: its own faces back into the depth buffer's order, in their own slots, before
+        // any pair is judged (Path.flowSelfShared; no stamp = no change)
+        if (Path.FLOW_SHARED) { try { Path.flowSelfShared(faceList); } catch (err) { console.error('[flowSelfShared] failed, mean depth kept:', err); } }
         const stats = { faces: faceList.length, pairs: 0, constEntries: 0, mixedEntries: 0,
           idStable: null, idOwnersChanged: 0,
           curvedConst: 0, curvedMixed: 0, curvedUndecided: 0, curvedMixedSkipped: 0, curvedBlob: 0,
@@ -45032,6 +45085,18 @@
           const a = idOfEl(D.el), b = idOfEl(N.el);
           if (a === undefined || b === undefined || a === b) return true;
           const c = RasterHelper._frontCounts(a, b, buf);
+          // (v20261128g, PLAN-mask-pairs-outside-frame-261128) THE BUFFER COVERS THE FRAME ONLY. An overlap that runs outside it is unseen
+          // there: "no shared coverage" / "D never in front" may be only the frame's part. The owner's cube half off the paper (1-Point, its
+          // four sides tied on the sort key) lost `right cuts left` and showed the hidden left face between the front and the right face.
+          // So when the pair's bbox overlap has area and runs outside the buffer's domain, the entry is KEPT - the planar verdict that made
+          // it is exact everywhere (a curved pair outside the frame is still the buffer's call). Fired in 1 of 255 scene files (the owner's).
+          // TWO OBJECTS only: an object's own pieces (a flowed path's near-coplanar fragments) read the planar verdict as noise, and there the
+          // buffer's prune is what kept a vacuous entry out - kept, one cut a 1 px run of the fragment's outline (near_clip_probe K2, a
+          // close-up of flow_shadow_persp_a: 1,080 px of ink lost).
+          if ((!c || c.a === 0) && this.OOF_KEEP && !(D.owner && D.owner === N.owner)) {
+            const ox0 = Math.max(D.bb.minX, N.bb.minX), ox1 = Math.min(D.bb.maxX, N.bb.maxX), oy0 = Math.max(D.bb.minY, N.bb.minY), oy1 = Math.min(D.bb.maxY, N.bb.maxY);
+            if (ox1 > ox0 && oy1 > oy0 && (ox0 < buf.vx0 || oy0 < buf.vy0 || ox1 > buf.vx0 + buf.vw || oy1 > buf.vy0 + buf.vh)) { stats.oofKept = (stats.oofKept || 0) + 1; return true; }
+          }
           if (!c) return false;                      // no shared coverage at all
           if (c.a === 0) { stats.pruned++; return false; }
           return true;
@@ -57209,6 +57274,10 @@
         this.obliqueAngle = 45 * Math.PI / 180;
         this.obliqueScale = 0.5;
         this.roll = 0;   // (v20261115n, PLAN-view-small-fixes-261115 V5) degrees: the picture turned on the paper - see createProjectionMatrix
+        // CAMERA SHIFT (v20261128h, PLAN-camera-shift-261128): [x, y] paper px (+y up) - the finished picture moved on the paper, after the
+        // roll; see createProjectionMatrix. An OWN array on every camera (Restore Preset Cameras resets by Object.assign from a fresh one);
+        // never shared - every copy slices it. Written through setCamShift only. NOT `shiftX` (opts.shiftX is the export's stereo translate).
+        this.shift = [0, 0];
         // VANISHING POINT (v20261127i, PLAN-vanishing-point-camera-build-261127): the mode ('one' / 'two', null = none) and, for 1-Point,
         // the paper's frame. OWN properties on every camera on purpose: Restore Preset Cameras resets by Object.assign from a fresh one.
         this.vp = null; this.vpN = null; this.vpUp = null;
@@ -57224,6 +57293,7 @@
         newCam.lock = this.lock; // Preserve lock state (deep copy)
         newCam.projectionType = this.projectionType;
         newCam.roll = this.roll || 0;   // (v20261115n, V5)
+        newCam.shift = (this.shift || [0, 0]).slice(0, 2);   // CAMERA SHIFT (v20261128h): its own array - a shared one moved the Camera Window's camera with the main one
         newCam.vp = this.vp || null; newCam.vpN = this.vpN ? this.vpN.slice() : null; newCam.vpUp = this.vpUp ? this.vpUp.slice() : null;   // VANISHING POINT (v20261127i)
         if (this.backplate) newCam.backplate = { ...this.backplate };   // CAMERA-MATCH (v20261018x): a Duplicate shares the image id
         if (this.match) newCam.match = JSON.parse(JSON.stringify(this.match));   // CAMERA-MATCH: the solve's input (S2 writes it)
@@ -57265,6 +57335,11 @@
       // owner: lowering Dist Pt pulled an off-centre point toward the centre); false = v20261127o, the point pulled in. The Vanish fields and
       // the orbit drag keep the old clamp - there the point is what moves, so the point stops.
       static VP_KEEP_POINT = true;
+      // CAMERA SHIFT (v20261128h): each component within +/- SHIFT_MAX paper px (2 x FRAME_SIZE = 4 half-frames). NearClip's guard pyramid
+      // (|x|, |y| <= G w, G = 32 half-frames) is in the FINAL matrix's clip space: a shift of 4 leaves it 28 half-frames off the paper on
+      // the near side - every guard cut still far off screen. A non-finite component reads 0.
+      static SHIFT_MAX = 2000;
+      static clampShift(v) { const m = Camera.SHIFT_MAX; return Number.isFinite(v) ? Math.max(-m, Math.min(m, v)) : 0; }
       // v turned about the unit axis k by the angle a (Rodrigues)
       static _vpTurn(v, k, a) { const c = Math.cos(a), s = Math.sin(a), kv = vectorDot(k, v), x = vectorCross(k, v); return [0, 1, 2].map(i => v[i] * c + x[i] * s + k[i] * kv * (1 - c)); }
       // the paper's frame { right, up, back, d, D, lx, ly }; NULL for every camera that is not in a vanishing point mode
@@ -57325,17 +57400,68 @@
         const F = this._vpFrame(); if (!F) return false;
         if (![x, y, dp].every(Number.isFinite) || !(dp > 0)) return false;
         if (this.vp === 'two') x = 0;
+        const L = Camera._vpLimit(x, y, dp, keep); x = L.x; y = L.y; dp = L.dp;   // the eye stays within VP_MAX of the paper's normal
+        const K = F.d * Math.tan(this.fovRadians / 2);
+        if (!this._vpPlace(F, x, y, dp, K)) return false;
+        return L.limited ? 'limited' : true;
+      }
+      // VP CHANNELS (v20261128j, PLAN-vp-plane-depth-and-channels-261128 P2 5.1): vpWrite's two halves, lifted so the timeline's seam places the
+      // eye with the SAME closed form. _vpLimit: the 80-degree limit (VP_MAX) - the point stops, or with keep = 'point' (and VP_KEEP_POINT)
+      // Dist Pt stops. _vpPlace: the eye and the lens from the drawing's numbers about this.target, the framing K given - eye = T + K (x R +
+      // y U + dp N), fov = 2 atan(1 / |(x, y, dp)|), the camera's up kept square to its ray; false = nothing written (out of the lens's or the
+      // zoom's bounds). vpWrite = _vpLimit + K held + _vpPlace: its arithmetic, in its order, bit for bit.
+      static _vpLimit(x, y, dp, keep) {
         const tn = Math.tan(Camera.VP_MAX), lat = Math.hypot(x, y);
         let limited = false;
-        if (lat > dp * tn) { limited = true;   // the eye stays within VP_MAX of the paper's normal
+        if (lat > dp * tn) { limited = true;
           if (keep === 'point' && Camera.VP_KEEP_POINT) dp = lat / tn; else { const k = dp * tn / lat; x *= k; y *= k; } }
-        const K = F.d * Math.tan(this.fovRadians / 2), h = Math.hypot(x, y, dp), fov = 2 * Math.atan(1 / h) * 180 / Math.PI, d2 = K * h;
+        return { x, y, dp, limited };
+      }
+      _vpPlace(F, x, y, dp, K) {
+        const h = Math.hypot(x, y, dp), fov = 2 * Math.atan(1 / h) * 180 / Math.PI, d2 = K * h;
         if (!(fov >= 1 && fov <= 179) || !(d2 > 1e-6 && d2 <= Math.max(Camera.ZOOM_FAR, F.d))) return false;
         this.position = vectorAdd(this.target, [0, 1, 2].map(i => K * (F.right[i] * x + F.up[i] * y + F.back[i] * dp)));
         this.fovDegrees = fov;
         const L = createLookAtMatrix(this.position, this.target, this.vp === 'two' ? [0, F.up[1] >= 0 ? 1 : -1, 0] : this.up);
         this.up = [L[1][0], L[1][1], L[1][2]];   // the camera's own up stays square to its ray, as the orbit keeps it
-        return limited ? 'limited' : true;
+        return true;
+      }
+      // TRUCK AXES (v20261128j, P2 decision B6): the ONE place Truck / Pedestal take their axes - every reader and writer of them calls these
+      // (getCameraOrbitalState, the panel's mirror and its two fields, the HUD's truck pills and read-outs, Reset Truck / Pedestal). In a
+      // vanishing point mode the PAPER's right / up / normal (the truck gesture moves on them since V2; the timeline's channels read them);
+      // every other camera the eye's-ray frame - the old expressions, bit for bit.
+      truckAxes() {
+        const F = this._vpFrame(); if (F) return { right: F.right, up: F.up, back: F.back, vp: true };
+        const z = vectorNormalize(vectorSubtract(this.position, this.target)), right = vectorNormalize(vectorCross(this.up, z));
+        return { right, up: vectorNormalize(vectorCross(z, right)), back: z, vp: false };
+      }
+      truckRead() { const A = this.truckAxes(), d = vectorSubtract(this.target, this.initialTarget); return { truck: vectorDot(d, A.right), pedestal: vectorDot(d, A.up), axes: A }; }
+      // one of the two written ('truck' / 'pedestal'): the eye and the target moved together along that axis (the field writers' arithmetic)
+      truckSet(which, v) {
+        const A = this.truckAxes(), ax = which === 'pedestal' ? A.up : A.right;
+        const mv = vectorScale(ax, v - vectorDot(vectorSubtract(this.target, this.initialTarget), ax));
+        this.position = vectorAdd(this.position, mv); this.target = vectorAdd(this.target, mv);
+      }
+      // Reset Truck / Pedestal: the target back to initialTarget, the eye with it. In a mode the PLANE is kept (P2 5.5): T = initialTarget + plane N
+      truckReset() {
+        const A = this.truckAxes(), disp = vectorSubtract(this.target, this.initialTarget);
+        if (!A.vp) { this.position = vectorSubtract(this.position, disp); this.target = [...this.initialTarget]; return; }
+        const mv = vectorSubtract(disp, vectorScale(A.back, vectorDot(disp, A.back)));
+        this.position = vectorSubtract(this.position, mv); this.target = vectorSubtract(this.target, mv);
+      }
+      // VP PLANE (v20261128i, PLAN-vp-plane-depth-and-channels-261128 P1): the TRUE-SIZE PLANE is the plane through the target parallel to the
+      // paper; its depth is the target's displacement from initialTarget along the paper's normal (toward the eye = +). In a Front 1-Point
+      // it is the world Z of that plane; it is the third axis of Truck / Pedestal. null for a camera not in a mode.
+      vpPlaneRead() { const F = this._vpFrame(); return F ? vectorDot(vectorSubtract(this.target, this.initialTarget), F.back) : null; }
+      // the ONE writer of the plane: the camera AND its target move along the paper's normal by the same amount - never the target alone (that
+      // moves Vanish, Dist Pt and the framing). position - target does not change, so _vpFrame() returns the same frame after the move (in
+      // 2-Point too: its frame is built from that and `up`), and Vanish, Dist Pt and K read the same. No clamp: the eye travels with the plane.
+      // false = nothing written (not in a mode, or not a finite number).
+      vpPlaneWrite(v) {
+        const F = this._vpFrame(); if (!F || !Number.isFinite(v)) return false;
+        const mv = vectorScale(F.back, v - vectorDot(vectorSubtract(this.target, this.initialTarget), F.back));
+        this.position = vectorAdd(this.position, mv); this.target = vectorAdd(this.target, mv);   // new arrays (BooleanPool holds references)
+        return true;
       }
 
       // ROLL (v20261115n, PLAN-view-small-fixes-261115 V5): the picture of the 3D scene turned about the paper's centre by `roll` degrees
@@ -57345,12 +57471,21 @@
       // line reaches them all. A 2D Mode object never reads the camera (VP_2D): it stays straight - the owner's ask. Roll 0 skips
       // the multiply: every roll-0 picture is the old one BY CONSTRUCTION. Not `up`: `up` is written in closed form from azimuth /
       // elevation at about twenty sites - a roll hidden in it would be erased by the next orbit; a scalar beside it survives.
+      // CAMERA SHIFT (v20261128h, PLAN-camera-shift-261128): P' = T(shift) . Rz(roll) . P - the finished picture moved on the paper by
+      // cam.shift px (+y up), AFTER the roll (Roll turns the picture about the subject, Shift then places it). Rows 0 and 1 each take
+      // shift (in half-frames) x row 3: under perspective (row 3 = [0, 0, -1, 0]) a lens shift, under orthographic / oblique (row 3 =
+      // [0, 0, 0, 1]) a translate; z and w untouched, so every sort, mask and near clip reads the same depths. Shift 0 and roll 0 return
+      // the unrolled matrix untouched - every old picture is the old one by construction.
       createProjectionMatrix() {
-        const P = this._projectionMatrixUnrolled();
+        let P = this._projectionMatrixUnrolled();
         const r = this.roll;
-        if (!r) return P;
-        const a = r * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a);
-        return matrixMultiply([[c, -sn, 0, 0], [sn, c, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], P);
+        if (r) { const a = r * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a); P = matrixMultiply([[c, -sn, 0, 0], [sn, c, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], P); }
+        const s = this.shift;
+        if (s && (s[0] || s[1])) {
+          const ax = s[0] / (FRAME_SIZE / 2), ay = s[1] / (FRAME_SIZE / 2), w = P[3];
+          P = [P[0].map((v, j) => v + ax * w[j]), P[1].map((v, j) => v + ay * w[j]), P[2], P[3]];
+        }
+        return P;
       }
 
       _projectionMatrixUnrolled() {
@@ -57682,6 +57817,7 @@
         this.orthoZoom = Math.tan((32.2 * Math.PI) / 180 / 2) * radius;
         this.fovDegrees = 32.2;
         this.roll = 0;   // (v20261115n, V5) Reset View straightens the picture
+        this.shift = [0, 0];   // CAMERA SHIFT (v20261128h, A5): and centres it
         if (this.vp === 'one') this.vpSnap();   // VANISHING POINT (v20261127i): the mode is kept (as Orthographic is); 1-Point's paper is taken again from the home pose
       }
 
@@ -58330,18 +58466,22 @@
       if (el._camId !== bp.id) { el.setAttribute('href', CameraMatch.images.get(bp.id)); el._camId = bp.id; }
       el.style.display = '';
     };
+    // the notice when a photo put the picture back (ROLL R3 v20261115p; CAMERA SHIFT v20261128h): the Roll text as it was when only the roll moved
+    const _camPhotoStraightText = (roll, shift) => roll && shift ? 'Roll and Shift returned to 0 - a camera with a photo stays straight and centred'
+      : roll ? 'Roll returned to 0 - a camera with a photo stays straight' : 'Shift returned to 0 - a camera with a photo stays centred';
     // THE ONE WRITER of a camera's photo (the import handler and the probe call it): url = a data URL to set, null to remove.
     // A discrete undo pair - the diff is the id, a few bytes. Keeps the camera's opacity across a re-import.
     const setCameraBackplate = (cam, url, aspect) => {
       if (!cam) return false;
       pushCameraUndoState();
-      let straightened = false;
+      let straightened = false, centred = false;   // centred: CAMERA SHIFT (v20261128h)
       if (url) {
         const id = CameraMatch.registerImage(url);
         if (!id) return false;
         const prev = cam.backplate || cam.removedBackplate;   // v20261114r: a photo imported after a removal keeps that photo's opacity too
         cam.backplate = { id, aspect: (aspect > 0 && isFinite(aspect)) ? aspect : 1, opacity: (prev && typeof prev.opacity === 'number') ? prev.opacity : 0.5, show: true, export: !!(prev && prev.export === true) };
         delete cam.removedBackplate;   // v20261114r: a NEW photo - the removed one is forgotten
+        if (cam.shift && (cam.shift[0] || cam.shift[1])) { cam.shift = [0, 0]; centred = true; }   // CAMERA SHIFT (v20261128h, A4): and centred - the photo sits in the frame and does not move
         if (cam.roll) { cam.roll = 0; straightened = true; }   // ROLL R3 (v20261115p, D5): a camera with a photo is straight - the photo sits in the frame and does not turn, and the field is greyed (it read a roll it could not change)
         cam.vp = null; cam.vpN = null; cam.vpUp = null;   // VANISHING POINT (v20261127i, D6): a camera with a photo is a plain perspective camera
       } else {
@@ -58353,7 +58493,7 @@
       }
       updateCameraPanel(); updateCameraList(); requestRender();
       pushCameraUndoState();
-      if (straightened) showAppNotice('Roll returned to 0 - a camera with a photo stays straight', { kind: 'info' });   // ROLL R3 (v20261115p)
+      if (straightened || centred) showAppNotice(_camPhotoStraightText(straightened, centred), { kind: 'info' });   // ROLL R3 (v20261115p); CAMERA SHIFT (v20261128h)
       return true;
     };
     // a File -> the camera's photo (the aspect from the decoded image); resolves true when set
@@ -58384,11 +58524,11 @@
       if (!rb || !CameraMatch.images.has(rb.id) || CameraMatch.backplateOf(cam)) return false;
       pushCameraUndoState();
       cam.backplate = { ...rb }; delete cam.removedBackplate;
-      const straightened = !!cam.roll; if (straightened) cam.roll = 0;   // ROLL R3 (v20261115p, D5): the photo back = straight again
+      const straightened = !!cam.roll, centred = !!(cam.shift && (cam.shift[0] || cam.shift[1])); cam.roll = 0; cam.shift = [0, 0];   // ROLL R3 (v20261115p, D5): the photo back = straight again; CAMERA SHIFT (v20261128h, A4): and centred
       cam.vp = null; cam.vpN = null; cam.vpUp = null;   // VANISHING POINT (v20261127i, D6)
       updateCameraPanel(); updateCameraList(); requestRender();
       pushCameraUndoState();
-      if (straightened) showAppNotice('Roll returned to 0 - a camera with a photo stays straight', { kind: 'info' });   // ROLL R3 (v20261115p)
+      if (straightened || centred) showAppNotice(_camPhotoStraightText(straightened, centred), { kind: 'info' });   // ROLL R3 (v20261115p); CAMERA SHIFT (v20261128h)
       return true;
     };
     // the panel rows follow the SELECTED camera (called by updateCameraPanel)
@@ -58554,8 +58694,9 @@
         if (cam !== activeCamera) { activeCamera = cam; projectionType = cam.projectionType; }
         selectedCamera = cam;
         this.cam = cam;
-        this.before = { position: cam.position.slice(), target: cam.target.slice(), up: cam.up.slice(), fovDegrees: cam.fovDegrees, projectionType: cam.projectionType, lock: cam.lock, match: cam.match ? JSON.parse(JSON.stringify(cam.match)) : null, roll: cam.roll || 0, vp: cam.vp || null, vpN: cam.vpN, vpUp: cam.vpUp };   // vp: v20261127i
+        this.before = { position: cam.position.slice(), target: cam.target.slice(), up: cam.up.slice(), fovDegrees: cam.fovDegrees, projectionType: cam.projectionType, lock: cam.lock, match: cam.match ? JSON.parse(JSON.stringify(cam.match)) : null, roll: cam.roll || 0, shift: (cam.shift || [0, 0]).slice(0, 2), vp: cam.vp || null, vpN: cam.vpN, vpUp: cam.vpUp };   // vp: v20261127i; shift: v20261128h
         cam.roll = 0;   // ROLL R3 (v20261115p): the match is solved on the straight picture (the photo does not turn); Cancel gives the roll back
+        cam.shift = [0, 0];   // CAMERA SHIFT (v20261128h): and on the centred one; Cancel gives the shift back
         cam.vp = null; cam.vpN = null; cam.vpUp = null;   // VANISHING POINT (v20261127i, D6): solved as a plain perspective camera; Cancel gives the mode back
         const bp = CameraMatch.backplateOf(cam);
         if (cam.projectionType !== 'perspective') { cam.projectionType = 'perspective'; projectionType = 'perspective'; }
@@ -58677,6 +58818,7 @@
         if (!keep && cam && b) {
           cam.position = b.position; cam.target = b.target; cam.up = b.up; cam.fovDegrees = b.fovDegrees; cam.projectionType = b.projectionType; cam.lock = b.lock;
           cam.roll = b.roll || 0;   // ROLL R3 (v20261115p)
+          cam.shift = (b.shift || [0, 0]).slice(0, 2);   // CAMERA SHIFT (v20261128h)
           cam.vp = b.vp || null; cam.vpN = b.vpN || null; cam.vpUp = b.vpUp || null;   // VANISHING POINT (v20261127i)
           if (b.match) cam.match = b.match; else delete cam.match;
           if (cam === activeCamera) projectionType = cam.projectionType;
@@ -63952,7 +64094,8 @@
             // v20261016m): a frame the Mask did not handle falls to the plain
             // mean-z sort.
             if (!mrDone) { try { Path.prismKeys(sharedFaceList); } catch (err) { console.error('[prismKeys] failed:', err); }   // (v20261124k) PRISM KEYS: before the stacks, which place their members by their plane
-              try { ZSortLayers.order(sharedFaceList); } catch (err) { console.error('[ZSortLayers] failed:', err); } sharedFaceList.sort((a, b) => b.z - a.z); }   // LAYER STACKS (v20261123zc): idempotent, so a failed apply that falls through is safe
+              try { ZSortLayers.order(sharedFaceList); } catch (err) { console.error('[ZSortLayers] failed:', err); } sharedFaceList.sort((a, b) => b.z - a.z);
+              if (Path.FLOW_SHARED) { try { Path.flowSelfShared(sharedFaceList); } catch (err) { console.error('[flowSelfShared] failed, mean depth kept:', err); } } }   // (v20261128f) a flowed extrusion's own faces, as in MaskRender.apply   // LAYER STACKS (v20261123zc): idempotent, so a failed apply that falls through is safe
             // --- RASTER HELPER (experimental): debug raster view ---
             // Build from the FINAL face list (post-resolve, fragments
             // included) and paint the depth/ID buffer into the corner
@@ -64206,6 +64349,51 @@
     class Path {
       static PRISM_PARALLEL = true;   // (v20261124j) _orderPrismFaces under a parallel camera: rays by their lateral offset; false = the angular wedge of v20261124i (the probe's control)
       static PRISM_KEYS = true;       // (v20261124k) a z-sort WITHOUT masks: a prism's faces whose mean-z keys TIE are put in its rank order (Path.prismKeys); false = v20261124j (the probe's control)
+      // FLOWED EXTRUSION ORDER (v20261128d, PLAN-flowed-extrusion-self-order-261128). A flowed clean extrusion painting its own faces fell to mean
+      // depth (the prism order refuses a flow: its vote assumes a straight prism) - the owner's flowed "a" showed a ribbon over a nearer cap or
+      // ribbon on up to 15 % of its texels (1-Point; 2 % in Perspective). F1 ran MaskRender over the faces, as Exact does: 0 wrong at 30
+      // frames, but 20 - 30 ms a pass (a playback frame 3.9 -> 37 ms median, an idle redraw 0.5 -> 37 ms) for 3 - 4 masks a frame, EVERY ONE
+      // a constant entry (one face in front of the other wherever they overlap - `curvedConst`, no mixed). A constant entry is a paint order:
+      // so the faces are ORDERED by the depth buffer instead (RasterHelper.build, 1.6 - 2.4 ms here): per pair, the texels where each is the
+      // nearest; the one in front on clearly more (FLOW_SELF_MIN) paints later; Kahn's sort, ties and cycles by the mean-depth order it was
+      // given. A pair that CROSSES (each in front somewhere) keeps the majority's order - the masks' mixed case, not met in the owner's file.
+      // Entries without a depth record keep their slots. Returns the number of ordering edges (0 = the list untouched).
+      static FLOW_SELF = true;        // false = v20261128c (mean depth alone; the probe's control)
+      static FLOW_SELF_MIN = 4;       // texels: the margin a pair needs before it is ordered
+      static flowSelfOrder(faceList) {
+        const b = RasterHelper.build(faceList); if (!b || !b.recs || b.recs.length < 2) return 0;
+        const { N, id0, flags, cov, recs } = b, n = recs.length, W = Array.from({ length: n }, () => new Int32Array(n));
+        for (let i = 0; i < N; i++) {
+          const t = id0[i]; if (t < 0 || flags[i]) continue;   // flags: a near tie or a fold - no vote
+          const by = i >> 3, bit = 1 << (i & 7);
+          for (let r = 0; r < n; r++) if (r !== t && (cov[r][by] & bit)) W[t][r]++;   // t the nearest where r covers too: t in front of r
+        }
+        const indeg = new Int32Array(n), after = Array.from({ length: n }, () => []); let edges = 0;
+        for (let t = 0; t < n; t++) for (let r = 0; r < n; r++) if (r !== t && W[t][r] - W[r][t] >= this.FLOW_SELF_MIN) { after[r].push(t); indeg[t]++; edges++; }   // r paints before t
+        if (!edges) return 0;
+        const pIdx = recs.map(r => r.listIdx), done = new Uint8Array(n), order = [];
+        while (order.length < n) {
+          let pick = -1;
+          for (let k = 0; k < n; k++) if (!done[k] && indeg[k] === 0 && (pick < 0 || pIdx[k] < pIdx[pick])) pick = k;
+          if (pick < 0) for (let k = 0; k < n; k++) if (!done[k] && (pick < 0 || pIdx[k] < pIdx[pick])) pick = k;   // a cycle: the mean-depth order decides
+          done[pick] = 1; order.push(pick); for (const t of after[pick]) indeg[t]--;
+        }
+        const slots = pIdx.slice().sort((p, q) => p - q), ents = order.map(k => faceList[pIdx[k]]);
+        slots.forEach((sl, k) => { faceList[sl] = ents[k]; });
+        return edges;
+      }
+      // FLOWED EXTRUSION UNDER A Z-SORT (v20261128f, PLAN-flowed-extrusion-self-order-261128 "Under a z-sorted host"). Under Scene Z-Sort /
+      // Z-Sort Children the faces join the shared list and the order above never ran: the owner's "a" read up to 13.2 % wrong with Masks
+      // (a seam with a patch of side over the cap, frames 64 - 112) and 14.4 % without (1-Point). Each stamped owner's entries (_flowOwner,
+      // stamped in Path.draw's z-sort branch on entries with a depth record) are taken out of the shared list in place, ordered by
+      // flowSelfOrder, and written back into THEIR OWN slots - every other face keeps its place between them. Returns the edges.
+      static FLOW_SHARED = true;      // false = v20261128e (the shared list keeps its mean-depth order; the probe's control)
+      static flowSelfShared(list) {
+        let by = null; for (let i = 0; i < list.length; i++) { const e = list[i]; if (!e || !e._flowOwner || !e.ix) continue; if (!by) by = new Map(); let a = by.get(e._flowOwner); if (!a) by.set(e._flowOwner, a = []); a.push(i); }
+        if (!by) return 0; let edges = 0;
+        for (const idx of by.values()) { if (idx.length < 2) continue; const sub = idx.map(i => list[i]); edges += this.flowSelfOrder(sub); idx.forEach((i, k) => { list[i] = sub[k]; }); }
+        return edges;
+      }
       static NC_MERGE_CUT = true;       // (v20261125f, near clip D1a + D1b) a crossing Silhouette keeps its one union fill, each ring cut, and its outline, each curve cut (drawSurface's _ncCut pass); false = v20261125e's plain-strip fall-back
       static CORNER_SKIP_ZERO = true;   // (v20261126a) the Silhouette / More Simple corner test steps over a ZERO-LENGTH profile segment for its tangent; false = a null tangent is a corner, v20261125g (the probe's control)
       static POLE_RADIAL = true;        // (v20261125g) the Silhouette / More Simple pole suppression reads the RADIAL profile coordinate (y for a revolve about z or x); false = x always, v20261125f (the probe's control)
@@ -69310,6 +69498,19 @@
           };
           if (_extFL2D && this.svgElement) _extFL2D.push({ element: this.svgElement, z: -Infinity });
         }
+        // FLOWED EXTRUSION, ITS OWN FACES (v20261128d, PLAN-flowed-extrusion-self-order-261128 F1). A clean extrusion painting its own faces
+        // takes the exact prism order; Spline Flow / Surface Mapping refuse it (its vote assumes a straight prism) and a flowed one fell to
+        // mean depth alone - its sides are long bent bands, and the owner's flowed "a" (_tests/vpc_flow_a_owner.json) painted a ribbon over a
+        // nearer cap or ribbon on up to 15 % of its texels in 1-Point, 2 % in Perspective (a depth-buffer referee). Its faces are now ordered
+        // by the depth buffer (Path.flowSelfOrder, the local branch, grep `(v20261128d)`); that needs their depth records, so the draw collects
+        // them. A superset here (own or inherited extrude, a flow or a surface mapping on): the order itself is gated on the exact flags.
+        // (v20261128f) under a z-sort host too (Path.FLOW_SHARED): with Masks off the host does not collect depth records, and the shared
+        // list's order pass needs them
+        if (Path.FLOW_SELF && (!drawOptions.externalFaceList || Path.FLOW_SHARED) && !drawOptions.collectIx && !this.mode2D
+          && ((this.extrudeSettings && this.extrudeSettings.enabled) || drawOptions.inheritedExtrude)) {
+          const _am = drawOptions.inheritedMapping || this.surfaceConstraint;
+          if (SurfaceMapper.flowOn(_am) || (_am && _am.surfaceMapping && _am.surfaceMapping.enabled)) drawOptions = { ...drawOptions, collectIx: true };
+        }
         const {
           inheritedMapping = null,
           inheritedRelativeMatrix = null,
@@ -70736,6 +70937,12 @@
             }
             if (!_prismOrdered) faceList.sort((a, b) => b.z - a.z);
 
+            // (v20261128d) a flowed clean extrusion: its faces re-ordered by the depth buffer (Path.flowSelfOrder) - the masks' answer at a
+            // tenth of their cost (see the method). A failure keeps the mean-depth order above.
+            if (Path.FLOW_SELF && collectIx && _exs.enabled && extrudeRenderMode === 'clean' && (splineFlowActive || surfaceMappingActive)) {
+              try { Path.flowSelfOrder(faceList); } catch (err) { console.error('[flowSelfOrder] failed, mean depth kept:', err); faceList.sort((a, b) => b.z - a.z); }
+            }
+
             // Append (v20261115j: in place - a face already there in order is not detached)
             _svgKeepChildren(this.svgElement, faceList.map(face => face.element));
             }   // (EXACT)
@@ -70752,6 +70959,11 @@
               const _pr = _pushedFaces.slice(); let _prOk = false;
               try { _prOk = this._orderPrismFaces(_pr); } catch (e) { _prOk = false; }
               if (_prOk && _pr.length === _pushedFaces.length) _pr.forEach((e, i) => { e._prismRank = i; e._prismOwner = this; });
+            }
+            // (v20261128f) FLOWED EXTRUSION UNDER A Z-SORT: the depth-buffer order of v20261128d runs where the shared list is painted (Masks on:
+            // MaskRender.apply; off: after the final sort) - the emitter stamps its own entries that carry a depth record (Path.flowSelfShared)
+            if (Path.FLOW_SHARED && collectIx && _exs.enabled && extrudeRenderMode === 'clean' && !_exactDrawn && (splineFlowActive || surfaceMappingActive)) {
+              for (const _fe of _pushedFaces) if (_fe && _fe.ix) _fe._flowOwner = this;
             }
             // --- Z-Sort style stamping --- (over THIS path's recorded entries, v20260914zc)
             // Face elements (frontFace, side ribbons, mesh faces, etc.) normally
@@ -70850,7 +71062,15 @@
               // LIGHT S4 (v20261019g): a LIGHT in the scene opens the same gate - a shadow on the floor behind a flat wall showed
               // through it, since the wall had no plane and no record for the pair loop to mask the shadow with (measured in
               // Chrome and Illustrator alike on the S4 file).
-              if ((_dimHoldoutInScene || _dimLightsInScene) && this.localVertices && this.localVertices.length >= 3 && !(this.surfaceConstraint && this.surfaceConstraint.active)) {   // a flowed path's drawn geometry is not its source vertices
+              // VANISHING POINT (v20261128c, PLAN-vp-flat-face-zsort-261128 P1): a camera in 1-Point / 2-Point opens the same gate. Its sort key is
+              // the depth along the PAPER'S normal, so a box of flat paths squared to the paper ties its four sides exactly (the owner's "cube
+              // rotation bounce", frame 51: right / left / top / bottom all w 27.1072) and tree order painted the cube's underside over its right
+              // face; with no plane the masks left all 12 pairs `undecidedId`. With it the planar branch judges every overlapping pair (one mixed
+              // entry there). The camera this pass draws FOR (`cam`), so a Camera Subwindow in a mode gets it too; any other camera is unchanged.
+              // (v20261128f) ...but only a path that PAINTS a fill: an unfilled one (a guide ring, a rail drawn as a hairline) hides nothing, yet with
+              // a plane the masks read it as a surface - the owner's flowed "a" lost the parts of its faces behind its unfilled Rect_1 (a seam
+              // and a patch of side over the cap, frames 64 - 112 in 1-Point). The holdout / light gates are left as they were (a follow-up).
+              if ((_dimHoldoutInScene || _dimLightsInScene || (_vpFlatPlanes(cam) && _flatPaintsFill(this))) && this.localVertices && this.localVertices.length >= 3 && !(this.surfaceConstraint && this.surfaceConstraint.active)) {   // a flowed path's drawn geometry is not its source vertices
                 try {
                   const lm = this.getLocalMatrix(), pts = [];
                   for (const p of this.localVertices) {
@@ -80605,6 +80825,7 @@
         if (selectedCamera.obliqueAngle !== undefined) activeCamera.obliqueAngle = selectedCamera.obliqueAngle;
         if (selectedCamera.obliqueScale !== undefined) activeCamera.obliqueScale = selectedCamera.obliqueScale;
         activeCamera.roll = selectedCamera.roll || 0;   // (v20261115n, V5)
+        activeCamera.shift = (selectedCamera.shift || [0, 0]).slice(0, 2);   // CAMERA SHIFT (v20261128h)
         activeCamera.vp = selectedCamera.vp || null; activeCamera.vpN = selectedCamera.vpN ? selectedCamera.vpN.slice() : null; activeCamera.vpUp = selectedCamera.vpUp ? selectedCamera.vpUp.slice() : null;   // VANISHING POINT (v20261127i)
 
         // Note: We intentionally DO NOT copy 'lock' state. 
@@ -96905,6 +97126,16 @@
     // by every later field edit, so a stale select would put the old projection back).
     // (v20261115n, V5, D5) a camera with a photo behind it (Camera Match) does not take a Roll: the photo sits in the frame, straight
     const _camRollRefusal = (cam) => (cam && ((cameraMatchEnabled && CameraMatch.backplateOf(cam)) || cam.match)) ? 'this camera is matched to a photo' : null;
+    // CAMERA SHIFT (v20261128h, PLAN-camera-shift-261128): THE ONE WRITER of cam.shift ([x, y] paper px, +y up; createProjectionMatrix
+    // applies it after the roll). Refused - false, nothing written - on a camera matched to a photo (A4: the photo sits in the frame and
+    // does not move) and on a locked camera; each component clamped to +/- Camera.SHIFT_MAX. Always a NEW array (never mutated in place:
+    // BooleanPool and CameraFly hold the old one). opts.anim (the timeline's two writers): a lock does not stop a track, as it does not
+    // stop the roll's or the orbit's - the lock guards hand edits. Undo is the caller's.
+    const setCamShift = (cam, x, y, opts) => {
+      if (!cam || _camRollRefusal(cam) || (cam.lock && !(opts && opts.anim))) return false;
+      cam.shift = [Camera.clampShift(x), Camera.clampShift(y)];
+      return true;
+    };
     // VANISHING POINT (v20261127i): two more kinds, 'onepoint' / 'twopoint' - perspective cameras with cam.vp set; a photo camera refuses them.
     const PROJ_LABEL = { perspective: 'Perspective', orthographic: 'Orthographic', oblique: 'Oblique', onepoint: '1-Point', twopoint: '2-Point' };
     // VANISHING POINT (v20261127i): 1-Point / 2-Point are PERSPECTIVE cameras with cam.vp set - projectionOf() answers 'perspective' for
@@ -96925,6 +97156,7 @@
       if (kind === 'one') cam.vpSnap();
       if (cam === activeCamera) projectionType = to;
       if (cam === (selectedCamera || activeCamera)) { try { updateCameraPanel(); } catch (e) { /* the panel follows next frame */ } }
+      if (cam === activeCamera) { try { tlRenderTracks(); } catch (e) { /* VP CHANNELS (v20261128j): the rows Vanish X ... Plane show in a mode; before the timeline exists nothing to do */ } }
       return true;
     };
     // the rows' and the key's pick: the checked one writes nothing (the standard planes' rule), else ONE labelled camera entry
@@ -96950,6 +97182,8 @@
       if (cam.lock && sourceId !== 'camNameInput') {
         return;
       }
+      // VP KEYS (v20261128j, P2 5.4): in a vanishing point mode the edit keys the channels of the mode's set it CHANGED - read before it
+      const _vpBefore = (cam === activeCamera && cam._vpFrame()) ? getCameraOrbitalState(cam) : null;
 
       // Mode ...
       // Retrieve Keep Size Checkbox
@@ -97067,10 +97301,21 @@
         // it (D5): the photo is in the frame and does not turn - a turned view over it is no longer the match
         const rv = parseFloat(camRollInput.value);
         if (Number.isFinite(rv) && !_camRollRefusal(cam)) { let w = ((rv + 180) % 360 + 360) % 360 - 180; if (w === -180) w = 180; cam.roll = w; }
+      } else if (activeId === 'camShiftXInput' || activeId === 'camShiftYInput') {
+        // CAMERA SHIFT (v20261128h). ONE FIELD, ONE CHANNEL: only the field that fired is read, the other component is the camera's own;
+        // a field mid-typing ("", "-") writes nothing; setCamShift refuses a camera matched to a photo
+        const sv = parseFloat(document.getElementById(activeId).value), cur = cam.shift || [0, 0];
+        if (Number.isFinite(sv)) setCamShift(cam, activeId === 'camShiftXInput' ? sv : cur[0], activeId === 'camShiftYInput' ? sv : cur[1]);
       } else if (['camAzimuthInput', 'camElevationInput'].includes(activeId)) {
         // Orbit around target — supports continuous rotation past ±90° poles
-        const radAz = (az * Math.PI) / 180;
-        const radEl = ((90 - el) * Math.PI) / 180; // Spherical theta (0=up)
+        // VP CHANNELS (v20261128j): in a vanishing point mode the OTHER angle is the camera's own while its field still shows that value's one-decimal
+        // display (nobody edited it) - not the display itself: in 2-Point an Az edit moved the horizon by the elevation's rounding, and Auto-Key
+        // keyed it. A field written with another value is read as before (a script sets both and fires one). Off a mode as before.
+        const _olive = cam._vpFrame() ? getCameraOrbitalState(cam) : null, _shown = (v) => +(+v.toFixed(1));
+        const azU = (_olive && activeId === 'camElevationInput' && az === _shown(_olive.azimuth)) ? _olive.azimuth : az;
+        const elU = (_olive && activeId === 'camAzimuthInput' && el === _shown(_olive.elevation)) ? _olive.elevation : el;
+        const radAz = (azU * Math.PI) / 180;
+        const radEl = ((90 - elU) * Math.PI) / 180; // Spherical theta (0=up)
 
         const y = dist * Math.cos(radEl);
         const h = dist * Math.sin(radEl); // Signed horizontal radius (negative past pole)
@@ -97113,6 +97358,11 @@
           // (v20261127p) the field writes on every keystroke: a limited write is only NOTED here (typing "150" passes "1"); the field's
           // commit (_vpFieldCommit, its change event) shows what was written and says why
           _vpFieldLimited = res === 'limited' ? { id: activeId, cam } : null; }
+      } else if (activeId === 'camVpPlaneInput') {
+        // VP PLANE (v20261128i, P1). ONE FIELD, ONE CHANNEL: only this field is read ("" / "-" mid-typing write nothing); the camera and its
+        // target move together along the paper's normal - Vanish, Dist Pt and the framing stay. Not in a mode: vpPlaneWrite writes nothing.
+        const v = parseFloat(camVpPlaneInput.value);
+        if (Number.isFinite(v)) cam.vpPlaneWrite(v);
       } else if (activeId === 'camObliqueAngleInput') {
         cam.setObliqueAngle(obliqueAngle);
       } else if (activeId === 'camObliqueScaleInput') {
@@ -97150,15 +97400,27 @@
         } else if (activeId === 'camAzimuthInput') camProps = ['azimuth'];
         else if (activeId === 'camElevationInput') camProps = ['elevation'];
         else if (activeId === 'camRollInput') camProps = ['roll'];   // ROLL R3 (v20261115p)
+        else if (activeId === 'camShiftXInput') camProps = ['shiftX'];   // CAMERA SHIFT (v20261128h): the one that fired
+        else if (activeId === 'camShiftYInput') camProps = ['shiftY'];
         else if (['camVanishXInput', 'camVanishYInput', 'camDistPointInput'].includes(activeId)) {
           // VANISHING POINT V3 (v20261127m): the eye moved and the lens with it - the whole orbit, plus the lens channel that is not the derived one (Hold Framing's rule)
           camProps = ['azimuth', 'elevation', 'truck', 'pedestal'].concat(_drv === 'distance' ? ['fov'] : _drv === 'fov' ? ['distance'] : ['distance', 'fov']);
         }
+        // VP PLANE (v20261128i, P1): what a Target edit keys - P1's list, lossy (E2). Since v20261128j the field (shown in a mode only) keys
+        // through VP KEYS below, which replaces this list in a mode: truck, pedestal and vpPlane on the paper's axes
+        else if (activeId === 'camVpPlaneInput') camProps = ['azimuth', 'elevation', 'distance', 'truck', 'pedestal'];
         else if (['camPosXInput', 'camPosYInput', 'camPosZInput',
                   'camTargetXInput', 'camTargetYInput', 'camTargetZInput'].includes(activeId)) {
           camProps = ['azimuth', 'elevation', 'distance', 'truck', 'pedestal'];
         } else if (['camPanInput', 'camTiltInput'].includes(activeId)) {
           camProps = ['azimuth', 'elevation', 'truck', 'pedestal']; // distance preserved
+        }
+        // VP KEYS (v20261128j, P2 5.4): in a mode every edit that keys the pose keys what it CHANGED of the mode's set instead (the orbital
+        // lists above let distance and fov interpolate apart - E1 - and read the truck on the eye's ray - E2). roll / shiftX / shiftY keep theirs.
+        // The field that FIRED always keys its own channel too (a typed value equal to the live one keys it, as Auto-Key does everywhere else).
+        if (camProps && _vpBefore && cam._vpFrame() && !['roll', 'shiftX', 'shiftY'].some(p => camProps.includes(p))) {
+          const own = { camVanishXInput: ['vpX'], camVanishYInput: ['vpY'], camDistPointInput: ['vpDist'], camVpPlaneInput: VP_TRIPLE }[activeId] || (activeId === 'camAzimuthInput' && cam.vp === 'two' ? ['azimuth'] : []);
+          camProps = [...new Set(own.concat(_tlVpKeyProps(cam, _vpBefore)))];
         }
         if (camProps) tlAutoKeyProps('__camera__', camProps);
       }
@@ -97314,6 +97576,8 @@
           document.getElementById('camVanishLabel').textContent = two ? 'Horizon' : 'Vanish';
           document.getElementById('camVanishXField').style.display = two ? 'none' : '';   // 2-Point has no x: its paper always faces the eye across
           put(camVanishXInput, vr.x); put(camVanishYInput, vr.y); put(camDistPointInput, vr.dp);
+          // VP PLANE (v20261128i, P1): two decimals as Truck shows (a -0 reads 0.00), skipped while the field has the focus
+          if (document.activeElement !== camVpPlaneInput) camVpPlaneInput.value = (+cam.vpPlaneRead().toFixed(2)).toFixed(2);
         } }
 
       // FOCAL LENGTH mirror (v20260807u). Computed from cam.fovDegrees — the TRUE
@@ -97379,12 +97643,7 @@
       const truckInput = document.getElementById('camTruckInput');
       const pedestalInput = document.getElementById('camPedestalInput');
       if (truckInput && pedestalInput) {
-        const displacement = vectorSubtract(cam.target, cam.initialTarget);
-        const zAxisT = vectorNormalize(vectorSubtract(cam.position, cam.target));
-        const rightAxisT = vectorNormalize(vectorCross(cam.up, zAxisT));
-        const upAxisT = vectorNormalize(vectorCross(zAxisT, rightAxisT));
-        const truckValue = vectorDot(displacement, rightAxisT);
-        const pedestalValue = vectorDot(displacement, upAxisT);
+        const { truck: truckValue, pedestal: pedestalValue } = cam.truckRead();   // TRUCK AXES (v20261128j): in a mode on the paper's axes
         if (document.activeElement !== truckInput) truckInput.value = truckValue.toFixed(2);
         if (document.activeElement !== pedestalInput) pedestalInput.value = pedestalValue.toFixed(2);
       }
@@ -97404,6 +97663,7 @@
         'camTruckInput', 'camPedestalInput',
         'camObliqueAngleInput', 'camObliqueScaleInput',
         'camVanishXInput', 'camVanishYInput', 'camDistPointInput',   // VANISHING POINT V3 (v20261127m; the Hold Dist Pt tick removed v20261127o)
+        'camVpPlaneInput',   // VP PLANE (v20261128i, P1)
         'bgColorInput'
       ];
       // (v20261115n, V5) Roll: greyed on a locked camera, and on a camera matched to a photo with the reason (D5)
@@ -97411,6 +97671,12 @@
         camRollInput.disabled = !!why;
         camRollInput.title = why ? ('Roll - ' + why) : 'Roll: turns the camera\'s picture on the paper, in degrees (positive = counter-clockwise); 2D Mode objects stay straight. Reset View (0) returns it to 0';
         if (document.activeElement !== camRollInput) { let rw = ((((cam.roll || 0) + 180) % 360) + 360) % 360 - 180; if (rw === -180) rw = 180; const t = String(+(rw.toFixed(2))); if (camRollInput.value !== t) camRollInput.value = t; } }   // ROLL R3 (v20261115p): the display wrapped - an unwrapped track value (190) reads -170
+      // CAMERA SHIFT (v20261128h): greyed as Roll is - on a locked camera, and on a camera matched to a photo with the reason (_greyWhy)
+      { const why = cam.lock ? (cam.name + ' is locked') : _camRollRefusal(cam), sh = cam.shift || [0, 0];
+        [[camShiftXInput, 0], [camShiftYInput, 1]].forEach(([inp, k]) => {
+          inp.disabled = !!why; _greyWhy(inp, why ? ('Shift - ' + why) : null);
+          if (document.activeElement !== inp) { const t = String(+(sh[k] || 0).toFixed(2)); if (inp.value !== t) inp.value = t; }
+        }); }
 
       inputsToLock.forEach(id => {
         const el = document.getElementById(id);
@@ -98969,6 +99235,7 @@
         return [cam.position.join(','), cam.target.join(','), cam.up.join(','),
           cam.fovDegrees, cam.orthoZoom, cam.projectionType,
           cam.obliqueAngle, cam.obliqueScale, cam.roll || 0,   // roll: v20261115n (V5)
+          String(cam.shift || ''),   // CAMERA SHIFT (v20261128h): without it the Camera Window did not redraw on a shift
           cam.vp || '', String(cam.vpN), String(cam.vpUp),   // VANISHING POINT (v20261127i)
           this.stereo ? 1 : 0, this.stereoSep, this.stereoArr].join('|');   // v20261008c: the stereo state is pose
       },
@@ -99015,6 +99282,9 @@
           const vp = matrixMultiply(eye.createProjectionMatrix(), eye.createViewMatrix());
           const t = transformVertex(cam.target, vp);
           if (t) shift = -t[0] * (FRAME_SIZE / 2);
+          // CAMERA SHIFT (v20261128h): the eye is a clone, so its picture carries the camera's shift - the translate takes the eye's own
+          // parallax only, or it cancelled the Shift (measured: the pair's target stayed at the centre at Shift 100). Shift 0: the old value.
+          if (t && cam.shift && cam.shift[0]) shift += cam.shift[0];
         } else {
           // v20261115q: the converged eye is the camera TURNED about the screen's up through the target - so its up turns with it.
           // Kept as cam.up, lookAt re-derived a slightly different up for the turned view direction whenever the camera looked up or
@@ -99113,7 +99383,7 @@
           const inset = 60 * s;
           axg.setAttribute('transform',
             `translate(${-FRAME_SIZE / 2 + inset}, ${FRAME_SIZE / 2 - inset}) scale(${s})`);
-          if (cam) this._axisInds[sfx].update(rolledViewMatrix(cam, cam.createViewMatrix()));   // ROLL R2 (v20261115o): the window's triad leans with its picture
+          if (cam) this._axisInds[sfx].update(triadViewMatrix(cam));   // ROLL R2 (v20261115o): the window's triad leans with its picture; v20261128o: its axes are the drawn ones
           axg.style.display = this.showAxis ? '' : 'none';
         });
       },
@@ -100627,7 +100897,7 @@
       if (SubView._exportHold) { renderInProgress = false; requestRender(true); return; }
       if (CameraFly.active) CameraFly.tick(performance.now());   // CAMERA FLY (v20261105a): this frame's pose, before the subwindow seam and the draw
       const _lapT0 = performance.now();
-      const _camPose = (c) => c ? (c.position.join(',') + '|' + c.target.join(',') + '|' + c.up.join(',') + '|' + c.fovDegrees + '|' + c.orthoZoom + '|' + c.projectionType + '|' + c.obliqueAngle + '|' + c.obliqueScale + '|' + c.name + '|' + c.lock + '|' + (c.roll || 0) + '|' + (c.vp || '') + '|' + String(c.vpN) + '|' + String(c.vpUp)) : '-';   // roll: v20261115n (V5); vp: v20261127i
+      const _camPose = (c) => c ? (c.position.join(',') + '|' + c.target.join(',') + '|' + c.up.join(',') + '|' + c.fovDegrees + '|' + c.orthoZoom + '|' + c.projectionType + '|' + c.obliqueAngle + '|' + c.obliqueScale + '|' + c.name + '|' + c.lock + '|' + (c.roll || 0) + '|' + (c.vp || '') + '|' + String(c.vpN) + '|' + String(c.vpUp) + '|' + String(c.shift || '')) : '-';   // roll: v20261115n (V5); vp: v20261127i; shift: v20261128h (without it the picture did not redraw)
       // THE SETTLE HASH IS TAKEN BEFORE THE SUBWINDOW PASS (v20260904o). It
       // used to run after `SubView.refreshIfNeeded()`, so on every sub-camera
       // pass the signature was read off the camera-B picture: teardown, then a
@@ -101361,7 +101631,7 @@
       // v20261113k put it at the paper's top-right, inside the truck cluster; v20261113n back at the bottom-left above the message row;
       // v20261114ze: the top-right again, as the NAVIGATION TRIAD (AxisNav) - _axisIndicatorPlace.
       _axisIndicatorPlace();
-      axisIndicator.update(rolledViewMatrix(activeCamera, viewMatrix));   // ROLL R2 (v20261115o): the triad turns with the picture
+      axisIndicator.update(triadViewMatrix(activeCamera));   // ROLL R2 (v20261115o): the triad turns with the picture; v20261128o: its axes are the drawn ones (triadViewMatrix)
       }   // end of the chrome gate (frame rect … axis indicator)
 
       // --- Canvas HUD position update ---
@@ -101674,19 +101944,12 @@
       }
       // Truck X value (view-relative: dot of target displacement along camera right axis)
       if (_hudTruckXValue) {
-        const displacement = vectorSubtract(cam.target, cam.initialTarget);
-        const zAxisT = vectorNormalize(vectorSubtract(cam.position, cam.target));
-        const rightAxisT = vectorNormalize(vectorCross(cam.up, zAxisT));
-        const truckValue = vectorDot(displacement, rightAxisT);
+        const truckValue = cam.truckRead().truck;   // TRUCK AXES (v20261128j)
         _hudTruckXValue.textContent = truckValue.toFixed(1);
       }
       // Truck Y value (view-relative: dot of target displacement along camera up axis)
       if (_hudTruckYValue) {
-        const displacement = vectorSubtract(cam.target, cam.initialTarget);
-        const zAxisT = vectorNormalize(vectorSubtract(cam.position, cam.target));
-        const rightAxisT = vectorNormalize(vectorCross(cam.up, zAxisT));
-        const upAxisT = vectorNormalize(vectorCross(zAxisT, rightAxisT));
-        const pedestalValue = vectorDot(displacement, upAxisT);
+        const pedestalValue = cam.truckRead().pedestal;   // TRUCK AXES (v20261128j)
         _hudTruckYValue.textContent = pedestalValue.toFixed(1);
       }
 
@@ -101924,23 +102187,12 @@
       },
       truckX: {
         step: 0.1,
-        read: () => {
-          const c = selectedCamera || activeCamera;
-          const d = vectorSubtract(c.target, c.initialTarget);
-          const z = vectorNormalize(vectorSubtract(c.position, c.target));
-          return vectorDot(d, vectorNormalize(vectorCross(c.up, z)));
-        },
+        read: () => (selectedCamera || activeCamera).truckRead().truck,   // TRUCK AXES (v20261128j)
         commit: (v) => { camTruckInput.value = v; camTruckInput.dispatchEvent(new Event('input')); }
       },
       truckY: {
         step: 0.1,
-        read: () => {
-          const c = selectedCamera || activeCamera;
-          const d = vectorSubtract(c.target, c.initialTarget);
-          const z = vectorNormalize(vectorSubtract(c.position, c.target));
-          const r = vectorNormalize(vectorCross(c.up, z));
-          return vectorDot(d, vectorNormalize(vectorCross(z, r)));
-        },
+        read: () => (selectedCamera || activeCamera).truckRead().pedestal,   // TRUCK AXES (v20261128j)
         commit: (v) => { camPedestalInput.value = v; camPedestalInput.dispatchEvent(new Event('input')); }
       },
       // VANISHING POINT H1 / H2 (v20261127r): the drawing's numbers, read at full precision, committed through the panel's field and its commit
@@ -102352,11 +102604,8 @@
         _hudTruckXDragging = true;
         _hudTruckXStartX = e.clientX;
         const cam = selectedCamera || activeCamera;
-        // Compute current truck value and cache right axis at drag start
-        const displacement = vectorSubtract(cam.target, cam.initialTarget);
-        const zAxis = vectorNormalize(vectorSubtract(cam.position, cam.target));
-        _hudTruckXRightAxis = vectorNormalize(vectorCross(cam.up, zAxis));
-        _hudTruckXStartTruck = vectorDot(displacement, _hudTruckXRightAxis);
+        // Compute current truck value and cache right axis at drag start (TRUCK AXES, v20261128j: in a mode the paper's)
+        { const tr = cam.truckRead(); _hudTruckXRightAxis = tr.axes.right; _hudTruckXStartTruck = tr.truck; }
         _hudTruckXBar.classList.add('dragging');
         _hudTruckXBar.setPointerCapture(e.pointerId);
         pushCameraUndoStateCoalesced();
@@ -102406,12 +102655,8 @@
         _hudTruckYDragging = true;
         _hudTruckYStartY = e.clientY;
         const cam = selectedCamera || activeCamera;
-        // Compute current pedestal value and cache up axis at drag start
-        const displacement = vectorSubtract(cam.target, cam.initialTarget);
-        const zAxis = vectorNormalize(vectorSubtract(cam.position, cam.target));
-        const rightAxis = vectorNormalize(vectorCross(cam.up, zAxis));
-        _hudTruckYUpAxis = vectorNormalize(vectorCross(zAxis, rightAxis));
-        _hudTruckYStartPedestal = vectorDot(displacement, _hudTruckYUpAxis);
+        // Compute current pedestal value and cache up axis at drag start (TRUCK AXES, v20261128j)
+        { const tr = cam.truckRead(); _hudTruckYUpAxis = tr.axes.up; _hudTruckYStartPedestal = tr.pedestal; }
         _hudTruckYBar.classList.add('dragging');
         _hudTruckYBar.setPointerCapture(e.pointerId);
         pushCameraUndoStateCoalesced();
@@ -102499,9 +102744,7 @@
           const cam = selectedCamera || activeCamera;
           if (cam.lock) return;
           pushCameraUndoState();
-          const displacement = vectorSubtract(cam.target, cam.initialTarget);
-          cam.position = vectorSubtract(cam.position, displacement);
-          cam.target = [...cam.initialTarget];
+          cam.truckReset();   // TRUCK AXES (v20261128j): in a mode the plane is kept
           requestRender();
         }
         if (typeof tlAutoKeyCamera === 'function') tlAutoKeyCamera();
@@ -114518,6 +114761,12 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
           // drags that actually reach an edge. Probes set edgeMargin = 1e9 for
           // the first-move behaviour.
           if (this.candidate && !this.pending && (e.buttons & 1) && this._nearEdge(e)) this._lockNow(e);
+          // WHILE THE LOCK IS PENDING (v20261128p) the move reaches the app as it is - the real cursor - so the virtual cursor follows it:
+          // after the grant the synthetic moves continue from where the app last saw the pointer. Until v20261128o vx / vy stayed at the
+          // request's move and every move of the pending window (about 66 ms in a headed Chrome) was lost for the rest of the drag - the
+          // object lagged the cursor by it (a drag reaching 64 px of the screen edge; in headless EVERY drag, its screen 800 x 600:
+          // view_roll G2 and vanishing_point HC / H1 / H4 lost one step side by side).
+          else if (this.pending && (e.buttons & 1)) { this.vx = e.clientX; this.vy = e.clientY; }
           return;
         }
         e.stopImmediatePropagation();
@@ -119555,6 +119804,13 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
         if (prop === 'fov') { activeCamera.fovDegrees = val; return; }
         if (prop === 'orthoZoom') { activeCamera.orthoZoom = val; return; }
         if (prop === 'roll') { if (!_camRollRefusal(activeCamera)) activeCamera.roll = val; return; }   // ROLL R3 (v20261115p): its own channel - never the orbital rebuild below
+        if (prop === 'shiftX' || prop === 'shiftY') { const sh = activeCamera.shift || [0, 0]; setCamShift(activeCamera, prop === 'shiftX' ? val : sh[0], prop === 'shiftY' ? val : sh[1], { anim: true }); return; }   // CAMERA SHIFT (v20261128h): two channels of their own
+        // VP CHANNELS (v20261128j, P2 5.3): the drawing's numbers through their writers (one number replaced, the others the camera's own);
+        // off a mode nothing (a kept track does nothing). In a mode truck / pedestal are written on the paper's axes (B6) - never the orbital rebuild.
+        if (prop === 'vpX' || prop === 'vpY' || prop === 'vpDist') { const r = activeCamera.vpRead(), H = FRAME_SIZE / 2;
+          if (r && Number.isFinite(val)) activeCamera.vpWrite(prop === 'vpX' ? val / H : r.x, prop === 'vpY' ? val / H : r.y, prop === 'vpDist' ? val / H : r.dp, prop === 'vpDist' ? 'point' : undefined); return; }
+        if (prop === 'vpPlane') { if (Number.isFinite(val)) activeCamera.vpPlaneWrite(val); return; }
+        if ((prop === 'truck' || prop === 'pedestal') && activeCamera._vpFrame()) { if (Number.isFinite(val)) activeCamera.truckSet(prop, val); return; }
         // FRAMING (v20260904f): a derived quantity with no write arm before —
         // it fell into the orbital rebuild below, which ignores it and snaps
         // the camera to the stored rest. Written the way tlApplyFrame's hold
@@ -119596,13 +119852,19 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
         const dist = origOrGet('distance');
         const trk = origOrGet('truck');
         const ped = origOrGet('pedestal');
+        // TRUCK AXES (v20261128j, B6): in a mode the truck / pedestal values are on the PAPER's axes - the orbit is rebuilt about initialTarget
+        // and the target then placed on the new pose's paper axes, the plane kept (its rest value or the camera's own)
+        const _vpKeep = activeCamera._vpFrame() ? { trk, ped, pl: origOrGet('vpPlane') } : null;
 
         // The pose from the orbital state (camPoseFromOrbital, shared with tlApplyFrame since v20261018b;
         // the up vector in closed form, continuous through the poles - v20260917a)
-        const pose = camPoseFromOrbital(az, el, dist, trk, ped, activeCamera.initialTarget);
+        const pose = camPoseFromOrbital(az, el, dist, _vpKeep ? 0 : trk, _vpKeep ? 0 : ped, activeCamera.initialTarget);
         activeCamera.target = pose.target;
         activeCamera.position = pose.position;
         activeCamera.up = pose.up;
+        if (_vpKeep) { const F = activeCamera._vpFrame();
+          if (F && [_vpKeep.trk, _vpKeep.ped, _vpKeep.pl].every(Number.isFinite)) { const T = [0, 1, 2].map(i => activeCamera.initialTarget[i] + _vpKeep.trk * F.right[i] + _vpKeep.ped * F.up[i] + _vpKeep.pl * F.back[i]);
+            activeCamera.position = vectorAdd(activeCamera.position, vectorSubtract(T, activeCamera.target)); activeCamera.target = T; } }
 
         // Also restore fov/orthoZoom if they have stored originals
         const fovKey = '__camera__::fov';
@@ -120375,13 +120637,12 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
       // Azimuth: continuous past the poles and defined at a pole (v20260917a)
       const azimuth = camOrbitAzimuth(relative, cam.up);
 
-      // Truck/Pedestal — displacement of target from initialTarget
-      const displacement = vectorSubtract(cam.target, cam.initialTarget);
-      const zAxis = vectorNormalize(relative);
-      const rightAxis = vectorNormalize(vectorCross(cam.up, zAxis));
-      const upAxis = vectorNormalize(vectorCross(zAxis, rightAxis));
-      const truck = vectorDot(displacement, rightAxis);
-      const pedestal = vectorDot(displacement, upAxis);
+      // Truck/Pedestal — displacement of target from initialTarget. TRUCK AXES (v20261128j, B6): on cam.truckAxes() - in a vanishing point mode
+      // the paper's right / up, every other camera the eye's-ray frame (the expressions that stood here, bit for bit)
+      const { truck, pedestal } = cam.truckRead();
+      // VP CHANNELS (v20261128j, P2 5.2): the drawing's numbers in a mode (Vanish X / Y and Dist Pt in the panel's unit - paper px -, the plane's
+      // depth); null on every other camera
+      const _vr = cam.vpRead(), _H = FRAME_SIZE / 2;
 
       return {
         azimuth,
@@ -120392,6 +120653,8 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
         fov: cam.fovDegrees,
         orthoZoom: cam.orthoZoom,
         roll: cam.roll || 0,   // ROLL R3 (v20261115p): the channel's reader - every camera reader of this object gets it
+        shiftX: (cam.shift || [0, 0])[0], shiftY: (cam.shift || [0, 0])[1],   // CAMERA SHIFT (v20261128h): the two channels' reader
+        vpX: _vr ? _vr.x * _H : null, vpY: _vr ? _vr.y * _H : null, vpDist: _vr ? _vr.dp * _H : null, vpPlane: _vr ? cam.vpPlaneRead() : null,   // VP CHANNELS (v20261128j)
         // HOLD FRAMING (v20260802h): K = dist·tan(fov/2), the half-height of the
         // frustum at the TARGET plane — "how big the subject is in shot", and the
         // exact quantity the Keep Size checkbox holds. Derived here so every
@@ -120926,6 +121189,8 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
           if (fvKf !== null) activeCamera.fovDegrees = fvKf;
           if (ozKf !== null) activeCamera.orthoZoom = ozKf;
           { const rlKf = getVal('roll'); if (rlKf !== null && !_camRollRefusal(activeCamera)) activeCamera.roll = rlKf; }   // ROLL R3 (v20261115p): a camera with a photo stays straight (D5)
+          { const sxKf = getVal('shiftX'), syKf = getVal('shiftY');   // CAMERA SHIFT (v20261128h): each channel alone; setCamShift refuses a photo camera (A4)
+            if (sxKf !== null || syKf !== null) { const sh = activeCamera.shift || [0, 0]; setCamShift(activeCamera, sxKf !== null ? sxKf : sh[0], syKf !== null ? syKf : sh[1], { anim: true }); } }
 
           // HOLD FRAMING (v20260802h) — THE ONE EVALUATION SEAM. Runs LAST in
           // this branch, so the distance it reads is whatever the orbital
@@ -120947,8 +121212,29 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
           // deleted — a control must never destroy data it only cannot display
           // (v20260726m; the Silhouette × palette precedent). Disarming restores
           // it on the next applied frame.
+          // VP SEAM (v20261128j, PLAN-vp-plane-depth-and-channels-261128 P2 5.3) - in a vanishing point mode the timeline holds the DRAWING's
+          // numbers. Runs only for a camera in a mode with at least one of vpX / vpY / vpDist / vpPlane valued this frame (a camera without such
+          // a track plays exactly as before). The pose is T + the numbers + K: T = initialTarget + truck R + pedestal U + plane N on the paper's
+          // axes (each keyed, else the camera as the orbital reconstruction above left it - a rigid move, the frame unchanged); then the eye
+          // and the lens from x, y, dp (keyed / (FRAME_SIZE / 2), else live) and K (the keyed framing, else live) through vpWrite's own
+          // closed form (_vpLimit, the point stops; _vpPlace). 2-Point: x is 0 and the azimuth is the orbit's (keyed or live). Hold Framing
+          // is skipped for the frame: in a mode the lens is an OUTPUT of the numbers, and the framing track is their scale.
+          let _vpSeamRan = false;
+          { const vxK = getVal('vpX'), vyK = getVal('vpY'), vdK = getVal('vpDist'), vplK = getVal('vpPlane');
+            const cam = activeCamera, F0 = (vxK !== null || vyK !== null || vdK !== null || vplK !== null) ? cam._vpFrame() : null;
+            if (F0) {
+              const H = FRAME_SIZE / 2, r = cam.vpRead(), tr = cam.truckRead(), pl0 = cam.vpPlaneRead();
+              const trk = trkKf !== null ? trkKf : tr.truck, ped = pedKf !== null ? pedKf : tr.pedestal, pl = vplK !== null ? vplK : pl0;
+              const T = [0, 1, 2].map(i => cam.initialTarget[i] + trk * F0.right[i] + ped * F0.up[i] + pl * F0.back[i]);
+              cam.position = vectorAdd(cam.position, vectorSubtract(T, cam.target)); cam.target = T;
+              let x = vxK !== null ? vxK / H : r.x, y = vyK !== null ? vyK / H : r.y, dp = vdK !== null ? vdK / H : r.dp;
+              const fmK = getVal('framing'), K = (fmK !== null && fmK > 0) ? fmK : r.K;
+              if (cam.vp === 'two') x = 0;
+              if ([x, y, dp, K].every(Number.isFinite) && dp > 0) { const L = Camera._vpLimit(x, y, dp); const F = cam._vpFrame(); if (F) cam._vpPlace(F, L.x, L.y, L.dp, K); }
+              _vpSeamRan = true;
+            } }
           _tlHoldFramingClamped = false;
-          {
+          if (!_vpSeamRan) {
             const _drv = _tlDerivedCamProp();   // 'framing' under Free — nothing to solve
             if (_drv !== 'framing') {
               const held = _tlFramingHeld(getVal('framing'));
@@ -121575,6 +121861,8 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
       { prop: 'azimuth', label: 'Az', precision: 1, suffix: '°', step: 1 },
       { prop: 'elevation', label: 'El', precision: 1, suffix: '°', step: 1 },
       { prop: 'roll', label: 'Roll', precision: 1, suffix: '°', step: 1 },   // ROLL R3 (v20261115p, D6): the picture's turn on the paper, beside Az / El; unwrapped like Az
+      { prop: 'shiftX', label: 'Shift X', precision: 1, step: 1 },   // CAMERA SHIFT (v20261128h): the picture's place on the paper, px
+      { prop: 'shiftY', label: 'Shift Y', precision: 1, step: 1 },
       { prop: 'distance', label: 'Distance', precision: 2, step: 0.1 },
       { prop: 'truck', label: 'Truck', precision: 2, step: 0.1 },
       { prop: 'pedestal', label: 'Pedestal', precision: 2, step: 0.1 },
@@ -121584,6 +121872,12 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
       // a dolly-zoom whose subject size drifts on purpose. Sits next to FOV
       // because they are the two halves of the same lens decision.
       { prop: 'framing', label: 'Framing', precision: 2, step: 0.1 },
+      // VP CHANNELS (v20261128j, P2 5.2): the drawing's numbers of 1-Point / 2-Point, in the panel's units (paper px; the plane in world units).
+      // `vp`: the row is listed while the active camera is in a mode, or when the track exists
+      { prop: 'vpX', label: 'Vanish X', precision: 1, step: 10, vp: true },
+      { prop: 'vpY', label: 'Vanish Y', precision: 1, step: 10, vp: true },
+      { prop: 'vpDist', label: 'Dist Pt', precision: 1, step: 10, vp: true },
+      { prop: 'vpPlane', label: 'Plane', precision: 2, step: 0.1, vp: true },
       { prop: 'orthoZoom', label: 'Ortho Zoom', precision: 1, step: 0.1 },
     ];
     // WORKPLANE sub-track parameter definitions (v20260728w). The grid belongs to
@@ -122430,11 +122724,13 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
         { id: 'camAzimuthInput', prop: 'azimuth' },
         { id: 'camElevationInput', prop: 'elevation' },
         { id: 'camRollInput', prop: 'roll' },   // ROLL R3 (v20261115p)
+        { id: 'camShiftXInput', prop: 'shiftX' }, { id: 'camShiftYInput', prop: 'shiftY' },   // CAMERA SHIFT (v20261128h)
         { id: 'camDistInput', prop: 'distance' },
         { id: 'camFovInput', prop: () => ((activeCamera && activeCamera.projectionType) || projectionType) === 'perspective' ? 'fov' : 'orthoZoom' },
         { id: 'camTruckInput', prop: 'truck' },
         { id: 'camPedestalInput', prop: 'pedestal' },
         { id: 'camFramingReadout', prop: 'framing' },
+        { id: 'camVanishXInput', prop: 'vpX' }, { id: 'camVanishYInput', prop: 'vpY' }, { id: 'camDistPointInput', prop: 'vpDist' }, { id: 'camVpPlaneInput', prop: 'vpPlane' },   // VP CHANNELS (v20261128j)
       ];
       // Workplane panel — classes only; _wpWrite already writes these values.
       const WP_FIELDS = [
@@ -123139,6 +123435,23 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
       tlAddKeyframe('__camera__', 'orthoZoom', frame, state.orthoZoom);
       // ROLL R3 (v20261115p): keyed only when the camera is turned or already has the track - a straight camera's Key All makes the tracks it made before
       { const ct = animationTimeline.tracks.get('__camera__'); if (state.roll || (ct && ct.get('roll'))) _tlAddCamKeyframe('roll', frame, state.roll); }
+      // CAMERA SHIFT (v20261128h): the same rule, each channel alone - a centred camera's Key All makes the tracks it made before
+      { const ct = animationTimeline.tracks.get('__camera__'); for (const k of ['shiftX', 'shiftY']) if (state[k] || (ct && ct.get(k))) _tlAddCamKeyframe(k, frame, state[k]); }
+      // VP CHANNELS (v20261128j, P2 5.4): in a mode the drawing's numbers too (the orbital keys stay - they agree at the keys, and between keys the seam wins)
+      if (activeCamera._vpFrame()) for (const k of ['vpX', 'vpY', 'vpDist', 'vpPlane']) if (Number.isFinite(state[k])) tlAddKeyframe('__camera__', k, frame, state[k]);
+    };
+    // VP KEYS (v20261128j, P2 5.4): in a vanishing point mode a camera edit keys the channels of the mode's set whose values it changed.
+    // truck, pedestal and vpPlane are ONE triple (the target): any of them keys all three (the lone-truck branch reads an un-keyed truck as 0);
+    // 2-Point adds the azimuth when it turned (the paper's normal follows it).
+    const VP_KEY_SET = ['truck', 'pedestal', 'vpPlane', 'vpX', 'vpY', 'vpDist', 'framing'];
+    const VP_TRIPLE = ['truck', 'pedestal', 'vpPlane'];
+    const _tlVpKeysChanged = (before, after) => VP_KEY_SET.filter(p => Math.abs((after[p] ?? 0) - (before[p] ?? 0)) > 1e-9);
+    const _tlVpKeyProps = (cam, before) => {
+      const after = getCameraOrbitalState(cam);
+      let ps = _tlVpKeysChanged(before, after);
+      if (ps.some(p => VP_TRIPLE.includes(p))) ps = VP_TRIPLE.concat(ps.filter(p => !VP_TRIPLE.includes(p)));
+      if (cam.vp === 'two' && Math.abs(after.azimuth - before.azimuth) > 1e-9) ps.push('azimuth');
+      return ps;
     };
 
     // --- Auto-Keying ---
@@ -123166,6 +123479,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
       for (const paramDef of _camParams) {
         const kfs = camTracks.get(paramDef.prop);
         if (!kfs || kfs.length === 0) continue;
+        if (!Number.isFinite(state[paramDef.prop])) continue;   // VP CHANNELS (v20261128j): a vp track on a camera out of a mode is kept, not keyed
         // AN AUTO-KEY IS AN ANIM UNDO ENTRY (v20260914zu, item 3): the object
         // twin tlAutoKeyProps pushes coalesced before its first add; this one
         // pushed nothing, so a HUD drag's camera keys were outside Opt+Z.
@@ -123178,6 +123492,11 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
           tlAddKeyframe('__camera__', paramDef.prop, frame, state[paramDef.prop]);
         }
         changed = true;
+      }
+      // VP KEYS (v20261128j, P2 5.4): in a mode truck, pedestal and the plane are ONE target - a navigation re-key of any of them keys all
+      // three, so the seam (not the orbital rebuild, which reads a truck on the eye's ray) places it
+      if (activeCamera._vpFrame() && VP_TRIPLE.some(p => { const k = camTracks.get(p); return k && k.length; })) {
+        for (const p of VP_TRIPLE) { if (camTracks.get(p) && camTracks.get(p).length) continue; if (!Number.isFinite(state[p])) continue; if (!changed) pushAnimUndoStateCoalesced(); tlAddKeyframe('__camera__', p, frame, state[p]); changed = true; }
       }
       if (changed) {
         tlRenderTracks();
@@ -124095,7 +124414,8 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
               tlAddKeyframe(TL_WORKPLANE_KEY, prop, frame, _wpRead(prop)); // v20260728w
             } else if (objectName === '__camera__') {
               const camState = getCameraOrbitalState(activeCamera);
-              if (prop === 'azimuth' || prop === 'roll') {   // roll: v20261115p
+              if (camState[prop] === null || camState[prop] === undefined) { /* VP CHANNELS (v20261128j): a vp row off a mode has no value to key */ }
+              else if (prop === 'azimuth' || prop === 'roll') {   // roll: v20261115p
                 _tlAddCamKeyframe(prop, frame, camState[prop]);
               } else {
                 tlAddKeyframe('__camera__', prop, frame, camState[prop]);
@@ -124950,6 +125270,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
 
         for (const paramDef of _camParams) {
           const kfs = objTracks ? objTracks.get(paramDef.prop) || null : null;
+          if (paramDef.vp && !kfs && !(activeCamera && activeCamera._vpFrame())) continue;   // VP CHANNELS (v20261128j)
           addSubTrack('__camera__', paramDef.prop, paramDef.label, kfs, paramDef.precision, {
             step: paramDef.step,
           });

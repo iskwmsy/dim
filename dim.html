@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- dim v20261128q -->
+<!-- dim v20261129b -->
 
 <!--
   MIT License
@@ -2271,7 +2271,9 @@
     /* v20261018j (S9): the Subpaths header, the first child of its panel, carried these three as an inline style */
     #subPathPanel > .ui-header-small:first-child,
     /* v20261127q: the Vanishing Point header, the first child of its block (inside it, so it hides with the rows) */
-    #vpSettingsContainer > .ui-header-small:first-child {
+    #vpSettingsContainer > .ui-header-small:first-child,
+    /* v20261129b: the Oblique header, the first child of its block (moved beside the Vanishing Point block) */
+    #obliqueSettingsContainer > .ui-header-small:first-child {
       margin-top: 10px;
       padding-top: 8px;
       border-top: 1px solid var(--border-light);
@@ -3518,11 +3520,16 @@
     /* v20260921za / v20260921zb: the row carries the Gizmo (W) group and ends at the Scene Objects panel, so it sheds text as the window narrows -
        measured tiers, each the width where the last select would otherwise run under History (topbar_layout_probe.mjs sweeps them):
        1. the three DROPDOWN groups' labels (the selects keep a title)   2. History's word (icon + chevron stay)   3. every label of the row
-       4. the groups' side padding 8 -> 5. Below ~1240 px the row clips under History - below the supported width, as before. */
-    @media (max-width: 1600px) { #quickStyleBar .qs-label-opt { display: none; } }
-    @media (max-width: 1440px) { #historyBarToggle .qs-label { display: none; } }
-    @media (max-width: 1400px) { #quickStyleBar .qs-label { display: none; } }
-    @media (max-width: 1300px) { #quickStyleBar .qs-group { padding: 0 5px; } }
+       4. the groups' side padding 8 -> 5. Below ~1240 px the row clips under History - below the supported width, as before.
+       (v20261129a) the Workplane group's Offset field and its label: the tiers re-measured WITH AN OBJECT SELECTED (the row's widest state,
+       topbar_layout_probe.mjs's setup - 55.6 px wider than with nothing selected; the old edges ran 7 - 11 px under History in it just above
+       1600 / 1440 / 1400) and moved from 1600 / 1440 / 1400 / 1300 to 1710 / 1520 / 1470 / 1350; tier 4 also caps the row's selects at
+       80 px (the Path Type select is 115; each keeps its title - #quickStyleBar .qs-group select, so the bar's own max-width rule below does
+       not win on order) so 1280 still fits. Clips below ~1270 px. */
+    @media (max-width: 1710px) { #quickStyleBar .qs-label-opt { display: none; } }
+    @media (max-width: 1520px) { #historyBarToggle .qs-label { display: none; } }
+    @media (max-width: 1470px) { #quickStyleBar .qs-label { display: none; } }
+    @media (max-width: 1350px) { #quickStyleBar .qs-group { padding: 0 5px; } #quickStyleBar .qs-group select { max-width: 80px; } }
 
     /* Match left tab bar height: .left-tab is 32px + 1px bottom border = 33px from top.
        quickStyleBar has border-top:none so its content starts at 0. We match the inner
@@ -7610,6 +7617,26 @@
           </div>
         </div>
 
+        <!-- OBLIQUE (v20261129b, the owner: "make it follow the position of the vanishing point"): the Oblique camera's own numbers, moved from
+             below Camera Window to between Orientation and Lens, under its own header inside the container (the Vanishing Point block's form,
+             v20261127q) so the header shows and hides with the row. Shown in Oblique only (updateCameraPanel). -->
+        <div class="hidden" id="obliqueSettingsContainer">
+          <div class="ui-header-small" id="camObliqueHeader">Oblique</div>
+          <div class="xyz-row">
+            <label title="The depth axis as the drawing slants it: its angle on the paper and how much of its length is drawn">Depth Axis</label>
+            <div class="xyz-inputs">
+              <div class="xyz-field">
+                <span class="xyz-col-label">Angle</span>
+                <input type="number" id="camObliqueAngleInput" step="1" value="45" />
+              </div>
+              <div class="xyz-field">
+                <span class="xyz-col-label">Scale</span>
+                <input type="number" id="camObliqueScaleInput" step="0.1" value="0.5" />
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="ui-header-small">Lens</div>
         <!-- Distance & FOV/Size -->
         <div class="xyz-row">
@@ -7730,22 +7757,6 @@
         <div class="prop-row prop-row-plain">
           <button id="subWindowToggleBtn" class="ui-btn ui-btn-wide"
             title="Open a floating window showing the scene from another camera">Camera Window</button>
-        </div>
-        <!-- Oblique Settings (Hidden by default) -->
-        <div class="hidden" id="obliqueSettingsContainer">
-          <div class="xyz-row">
-            <label>Oblique</label>
-            <div class="xyz-inputs">
-              <div class="xyz-field">
-                <span class="xyz-col-label">Angle</span>
-                <input type="number" id="camObliqueAngleInput" step="1" value="45" />
-              </div>
-              <div class="xyz-field">
-                <span class="xyz-col-label">Scale</span>
-                <input type="number" id="camObliqueScaleInput" step="0.1" value="0.5" />
-              </div>
-            </div>
-          </div>
         </div>
         <!-- RESTORE PRESET CAMERAS (v20260808b) — the seven locked presets are
              not protected from being overwritten by a scene load (any file whose
@@ -8004,11 +8015,18 @@
           </button>
         </div>
         <div class="xyz-row">
-          <label for="custom-offset-z-field">Offset Z</label>
+          <label for="custom-offset-z-field">Offset</label>
           <div class="xyz-inputs">
             <input type="number" id="custom-offset-z-field" step="0.1" value="0.00" autocomplete="off"
               data-lpignore="true" />
           </div>
+        </div>
+        <!-- OFFSET TO SELECTION (v20261129b, S2): the Commands entry wpOffSel - the plane's orientation kept, the offset set so it passes through the selection -->
+        <div class="flex-row-gap" style="padding: 0 var(--row-padding-h) var(--space-sm);">
+          <button id="wpOffsetToSelectionBtn" class="ui-btn ui-btn-small" data-cmd="wpOffSel"
+            title="Keep the workplane's orientation and slide it along its normal until it passes through the selection (its pivot, or the selected points under Direct Select)">
+            Offset to Selection
+          </button>
         </div>
         <div class="xyz-row">
           <label for="gridSizeInput">Grid Size</label>
@@ -9620,6 +9638,12 @@
         <option value="camera-target-origin">Camera (Shift + G)</option>
         <option value="selection">Selection (Alt + G)</option>
       </select>
+      <!-- WORKPLANE OFFSET MIRROR (v20261129a): the panel's Offset field (#custom-offset-z-field), a MIRROR like the select - its input is
+           forwarded to the panel field and dispatched there (the one writer, one coalesced undo entry); _syncWpOffsetUI() writes both
+           from activeWorkplane.offset and copies disabled. A number field of the bar, so it scrubs (attachFieldScrub). -->
+      <span class="qs-label qs-label-opt">Offset</span>
+      <input type="number" id="qsWorkplaneOffset" step="0.1" value="0.00" autocomplete="off" data-lpignore="true"
+        title="Workplane offset along its normal (mirrors the Workplane panel's Offset)" aria-label="Workplane offset" />
     </div>
     <div class="qs-divider"></div>
     <!-- GIZMO MIRROR (v20260921za): the same four options as #gizmoModeSelect in the tool drawer, and a MIRROR like the Workplane one above -
@@ -13825,6 +13849,8 @@
     });
 
     const wpOffsetInput = document.getElementById('custom-offset-z-field');
+    const qsWpOffsetInput = document.getElementById('qsWorkplaneOffset');   // v20261129a: the top bar's mirror (its listeners: after the writer's)
+    let _qsWpForwarding = false;
 
     // Snap to Grid State (stored on activeWorkplane)
 
@@ -13862,6 +13888,14 @@
       if (qs.value !== src.value && document.activeElement !== qs) qs.value = src.value;
       qs.disabled = src.disabled;
     };
+    // THE OFFSET'S ONE SYNC (v20261129a): writes the panel field and the top bar's mirror from activeWorkplane.offset in the display
+    // unit, skips a focused field (the one being typed in or scrubbed), and copies the panel field's disabled to the mirror (the lock).
+    const _syncWpOffsetUI = () => {
+      const src = document.getElementById('custom-offset-z-field'), qs = document.getElementById('qsWorkplaneOffset');
+      const txt = (activeWorkplane && isFinite(activeWorkplane.offset)) ? toDisplay(activeWorkplane.offset).toFixed(2) : '0.00';
+      for (const el of [src, qs]) if (el && document.activeElement !== el) el.value = txt;
+      if (src && qs) { qs.disabled = src.disabled; try { _greyWhy(qs, src.disabled ? 'The workplane is locked' : null); } catch (err) { } }   // (_greyWhy is declared further down: a call during start-up would meet its TDZ)
+    };
     document.getElementById('qsWorkplaneSelect').addEventListener('change', (e) => {
       const src = document.getElementById('workplaneSelect');
       if (!src) return;
@@ -13883,15 +13917,40 @@
       }
       setStandardWorkplane(e.target.value);   // STANDARD PLANES (v20261107a): the one writer (the body stood here as the third copy)
     });
+    // THE OFFSET (v20261129a): ONE writer, this listener. An empty or non-numeric field writes NOTHING (no undo entry - it was
+    // `parseFloat(...) || 0`, so clearing the field to retype jumped the grid to 0) and shows the stored value again on change / blur
+    // (the Frame Guide fields' rule); a typed 0 writes 0. The top bar's #qsWorkplaneOffset forwards its input here.
     wpOffsetInput.addEventListener('input', (e) => {
+      const v = parseFloat(e.target.value);
+      if (!isFinite(v)) return;
       pushUndoStateCoalesced();   // v20260914z: before the write (see gridSizeInput)
-      activeWorkplane.offset = fromDisplay(parseFloat(e.target.value) || 0);
+      activeWorkplane.offset = fromDisplay(v);
+      // the twin follows with the SAME text (a scrub emits one decimal finer than the step; the field being typed in or scrubbed is
+      // never rewritten under the pointer); the source is the top bar's field while it forwards
+      const from = _qsWpForwarding ? qsWpOffsetInput : wpOffsetInput, twin = from === wpOffsetInput ? qsWpOffsetInput : wpOffsetInput;
+      if (twin && document.activeElement !== twin) twin.value = from.value;
       requestRender();
     });
 
     // Allow arrow keys to work in the input, but prevent them from triggering global shortcuts
     wpOffsetInput.addEventListener('keydown', (e) => {
       e.stopPropagation();
+    });
+
+    // THE TOP BAR'S OFFSET (v20261129a): a MIRROR of the panel field, in #qsWorkplaneSelect's pattern - never a second writer.
+    qsWpOffsetInput.addEventListener('input', (e) => {
+      wpOffsetInput.value = e.target.value;
+      _qsWpForwarding = true;
+      try { wpOffsetInput.dispatchEvent(new Event('input', { bubbles: true })); } finally { _qsWpForwarding = false; }
+    });
+    qsWpOffsetInput.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+    });
+    // change / blur: a field left empty or non-numeric shows the stored value again (both fields)
+    [wpOffsetInput, qsWpOffsetInput].forEach(el => {
+      const restore = () => { if (!isFinite(parseFloat(el.value))) el.value = toDisplay(activeWorkplane.offset).toFixed(2); };
+      el.addEventListener('change', restore);
+      el.addEventListener('blur', restore);
     });
 
     // --- Workplane Management ---
@@ -14025,6 +14084,8 @@
       const selBtn = document.getElementById('wpFromSelectionBtn');
       if (camBtn) camBtn.disabled = locked;
       if (selBtn) selBtn.disabled = locked || !selectedObject;
+      const offBtn = document.getElementById('wpOffsetToSelectionBtn');   // (v20261129b) S2
+      if (offBtn) offBtn.disabled = locked || !selectedObject || activeWorkplane.mode === 'object-local' || activeWorkplane.mode === 'camera-target';
     };
 
     const updateWorkplanePanel = () => {
@@ -14048,6 +14109,7 @@
       });
       syncWorkplaneVerbButtons();
       syncQsWorkplane();
+      _syncWpOffsetUI();   // v20261129a: the top bar's Offset follows the lock (and the value)
     };
 
 
@@ -14157,6 +14219,7 @@
     // click time. (Tried and caught at load in v20260811k.)
     document.getElementById('wpFromCameraBtn').addEventListener('click', () => setWorkplaneFromCamera());
     document.getElementById('wpFromSelectionBtn').addEventListener('click', () => setWorkplaneFromSelection());
+    document.getElementById('wpOffsetToSelectionBtn').addEventListener('click', () => setWorkplaneOffsetToSelection());   // (v20261129b) S2
 
     // Initial list render
     setTimeout(updateWorkplaneList, 0);
@@ -23850,6 +23913,8 @@
         }
         const offsetInput = document.getElementById('custom-offset-z-field');
         if (offsetInput) offsetInput.value = toDisplay(this.offset).toFixed(2);
+        const qsOffset = document.getElementById('qsWorkplaneOffset');   // v20261129a: the top bar's mirror
+        if (qsOffset) qsOffset.value = toDisplay(this.offset).toFixed(2);
         const sizeInput = document.getElementById('gridSizeInput');
         if (sizeInput) sizeInput.value = toDisplay(this.gridSize).toFixed(2);
         const snapCb = document.getElementById('snapToGridCheckbox');
@@ -30686,7 +30751,7 @@
       'camTargetXInput', 'camTargetYInput', 'camTargetZInput',
       'camTruckInput', 'camPedestalInput', 'camDistInput',
       // Workplane / grid
-      'custom-offset-z-field', 'gridSizeInput',
+      'custom-offset-z-field', 'qsWorkplaneOffset', 'gridSizeInput',
       // Transform panel
       'posXInput', 'posYInput', 'posZInput',
       'pivotXInput', 'pivotYInput', 'pivotZInput',
@@ -110368,6 +110433,7 @@
         { id: 'wpCycle', label: 'Next Standard Plane', keys: 'G', key: null, group: 'workplane', when: () => !activeWorkplane.lock, reason: 'The workplane is locked', run: () => setStandardWorkplane(nextStandardWorkplane()) },
         { id: 'wpFromCam', label: 'Workplane from Camera', keys: '⇧G', key: null, group: 'workplane', when: () => !activeWorkplane.lock, reason: 'The workplane is locked', run: () => setWorkplaneFromCamera() },
         { id: 'wpFromSel', label: 'Workplane from Selection', keys: '⌥G', key: null, group: 'workplane', when: () => !activeWorkplane.lock && _cmdHasSel(), reason: () => activeWorkplane.lock ? 'The workplane is locked' : 'Select an object', run: () => setWorkplaneFromSelection() },   // v20261113l: the lock
+        { id: 'wpOffSel', label: 'Workplane Offset to Selection', keys: '', key: null, group: 'workplane', when: () => !activeWorkplane.lock && _cmdHasSel() && !_wpOffsetFollowsSel(), reason: () => activeWorkplane.lock ? 'The workplane is locked' : (!_cmdHasSel() ? 'Select an object' : 'This workplane already follows the selection'), run: () => setWorkplaneOffsetToSelection() },   // (v20261129b) S2: the plane through the selection, its orientation kept
         // --- the app ---
         { id: 'showPhoto', label: 'Show Photo', keys: '⌥P', key: { code: 'KeyP', alt: true }, group: 'app', menuOnly: true, checked: () => { const bp = CameraMatch.backplateOf(activeCamera); return !!bp && bp.show !== false; }, when: () => !!CameraMatch.backplateOf(activeCamera), reason: 'The active camera has no photo', run: () => toggleCameraPhotoShow(activeCamera) },   // CAMERA-MATCH (v20261114s): Opt+P - by code (a Mac's Option+P types a pi); listed only while the active camera has a photo
         { id: 'outlineView', label: () => outlineView ? 'Preview' : 'Outline', keys: _outlineKeys, key: null, group: 'app', when: () => true, run: () => setOutlineView(!outlineView) },   // OUTLINE-VIEW (v20261123z): key null = display only, the capture-phase listener owns Cmd+Y
@@ -110388,9 +110454,9 @@
       // Selection and Look At (greyed with the reason when nothing is selected, D4), the row menu's Edit = the object menu's four (Paste Object
       // is position-independent), the object menu a Select section; Rename and Edit Points in the Object sections. Undo / Redo take no first focus
       // (openMenu): Enter right after a right-click must not undo.
-      OBJECT_ITEMS: ['#Edit', 'undo', 'redo', '-', 'copy', 'copyObject', 'pasteObject', 'duplicate', 'delete', '-', 'copyAppearance', 'pasteAppearance', '-', '#Select', 'selectAll', 'deselect', '-', '#Group', 'group', 'ungroup', 'boolean', '-', '#Arrange', 'forward', 'backward', 'toFront', 'toBack', '-', '#Object', 'toggleHide', 'toggleLock', 'rename', 'editPoints', 'selectChild', '-', '#View', 'frameSel', 'lookAt', 'zoomIn', 'zoomOut', '-', '#Workplane', 'wpFromSel'],
-      TREE_ITEMS: ['#Edit', 'undo', 'redo', '-', 'copy', 'copyObject', 'pasteObject', 'duplicate', 'delete', '-', 'copyAppearance', 'pasteAppearance', '-', '#Group', 'group', 'ungroup', 'boolean', '-', '#Arrange', 'forward', 'backward', 'toFront', 'toBack', '-', '#Object', 'toggleHide', 'toggleLock', 'rename', 'editPoints', '-', '#View', 'frameSel', 'lookAt', 'zoomIn', 'zoomOut', '-', '#Workplane', 'wpFromSel'],
-      PAPER_ITEMS: ['#Edit', 'undo', 'redo', '-', 'paste', 'copyObject', 'pasteObject', 'copyView', '-', '#Select', 'selectAll', 'deselect', '-', '#View', 'viewFront', 'viewSide', 'viewTop', 'viewInvert', 'viewFace', 'projPersp', 'projOrtho', 'projOblique', 'projOnePoint', 'projTwoPoint', 'viewReset', 'frameAll', 'frameSel', 'lookAt', 'zoomIn', 'zoomOut', '-', '#Workplane', 'wpXY', 'wpXZ', 'wpYZ', 'wpFromCam', 'wpFromSel', '-', '#Display', 'outlineView', 'guides', 'showPhoto', 'help'],
+      OBJECT_ITEMS: ['#Edit', 'undo', 'redo', '-', 'copy', 'copyObject', 'pasteObject', 'duplicate', 'delete', '-', 'copyAppearance', 'pasteAppearance', '-', '#Select', 'selectAll', 'deselect', '-', '#Group', 'group', 'ungroup', 'boolean', '-', '#Arrange', 'forward', 'backward', 'toFront', 'toBack', '-', '#Object', 'toggleHide', 'toggleLock', 'rename', 'editPoints', 'selectChild', '-', '#View', 'frameSel', 'lookAt', 'zoomIn', 'zoomOut', '-', '#Workplane', 'wpFromSel', 'wpOffSel'],
+      TREE_ITEMS: ['#Edit', 'undo', 'redo', '-', 'copy', 'copyObject', 'pasteObject', 'duplicate', 'delete', '-', 'copyAppearance', 'pasteAppearance', '-', '#Group', 'group', 'ungroup', 'boolean', '-', '#Arrange', 'forward', 'backward', 'toFront', 'toBack', '-', '#Object', 'toggleHide', 'toggleLock', 'rename', 'editPoints', '-', '#View', 'frameSel', 'lookAt', 'zoomIn', 'zoomOut', '-', '#Workplane', 'wpFromSel', 'wpOffSel'],
+      PAPER_ITEMS: ['#Edit', 'undo', 'redo', '-', 'paste', 'copyObject', 'pasteObject', 'copyView', '-', '#Select', 'selectAll', 'deselect', '-', '#View', 'viewFront', 'viewSide', 'viewTop', 'viewInvert', 'viewFace', 'projPersp', 'projOrtho', 'projOblique', 'projOnePoint', 'projTwoPoint', 'viewReset', 'frameAll', 'frameSel', 'lookAt', 'zoomIn', 'zoomOut', '-', '#Workplane', 'wpXY', 'wpXZ', 'wpYZ', 'wpFromCam', 'wpFromSel', 'wpOffSel', '-', '#Display', 'outlineView', 'guides', 'showPhoto', 'help'],
       _menuEl() { return document.getElementById('contextMenu'); },
       isMenuOpen() { const el = this._menuEl(); return !!(el && !el.hidden); },
       _hot(b) { const el = this._menuEl(); if (el) el.querySelectorAll('button').forEach(x => x.classList.toggle('hot', x === b)); },
@@ -112146,8 +112212,7 @@
       pushUndoState();
       activeWorkplane.mode = mode;
       activeWorkplane.offset = 0;
-      const wpInput = document.getElementById('custom-offset-z-field');
-      if (wpInput) wpInput.value = "0.00";
+      _syncWpOffsetUI();   // v20261129a: both Offset fields
       updatePropertiesPanel();
       requestRender();
       pushUndoState('Change workplane mode');
@@ -112180,8 +112245,7 @@
       activeWorkplane.frozenCameraNormal = activeCamera.paperBack();
       activeWorkplane.frozenCameraUp = [...activeCamera.paperUp()]; // Snapshot current up vector
       activeWorkplane.offset = 0;
-      const wpInput = document.getElementById('custom-offset-z-field');
-      if (wpInput) wpInput.value = "0.00";
+      _syncWpOffsetUI();   // v20261129a: both Offset fields
       updatePropertiesPanel();
       requestRender();
       pushUndoState('Set workplane from camera');
@@ -112215,8 +112279,7 @@
           activeWorkplane.normal = vectorNormalize(vectorSubtract(pz, p0));
 
           activeWorkplane.offset = 0;
-          const wpInput = document.getElementById('custom-offset-z-field');
-          if (wpInput) wpInput.value = "0.00";
+          _syncWpOffsetUI();   // v20261129a: both Offset fields
           updatePropertiesPanel();
           requestRender();
           pushUndoState('Set workplane from selection');
@@ -112228,12 +112291,47 @@
       if (selectedObject) {
         activeWorkplane.mode = 'object-local';
         activeWorkplane.offset = 0;
-        const wpInput = document.getElementById('custom-offset-z-field');
-        if (wpInput) wpInput.value = "0.00";
+        _syncWpOffsetUI();   // v20261129a: both Offset fields
         updatePropertiesPanel();
         requestRender();
         pushUndoState('Set workplane from selection');
       }
+    };
+
+    // OFFSET TO SELECTION (v20261129b, PLAN-workplane-offset-topbar-261128 S2): keep the plane's mode and orientation, set the offset so the plane
+    // passes through the selection - the pivot anchor in world space (getPivotAnchorWorld), or under Direct Select the mean world position of
+    // the selected points. The value is the signed distance along the plane's normal from the plane read WITHOUT its offset (getWorkingPlane
+    // with offset 0 - the same point and normal the grid and the tools use), divided by |n|^2 so a non-unit stored normal still lands exactly.
+    // Written straight into activeWorkplane.offset (never through the field's text: the display rounds to 2 decimals) inside ONE undo entry, the
+    // setWorkplaneFromCamera shape; both Offset fields follow through _syncWpOffsetUI. Refusals, each with a notice and no write: a locked
+    // workplane, no selection, and the two modes whose plane already rides the selection (object-local, camera-target: 0 by construction).
+    const _wpOffsetFollowsSel = () => activeWorkplane.mode === 'object-local' || activeWorkplane.mode === 'camera-target';
+    const _wpSelAnchorWorld = () => {
+      if (!selectedObject) return null;
+      if (currentTool === 'directSelect' && selectedVertices.length > 0 && selectedObject.localVertices) {
+        const W = selectedObject.getWorldMatrix(); let sx = 0, sy = 0, sz = 0, n = 0;
+        for (const vi of selectedVertices) { const v = selectedObject.localVertices[vi.vertexIndex]; if (!v) continue; const w = transformVertex(v, W); if (!w) continue; sx += w[0]; sy += w[1]; sz += w[2]; n++; }
+        if (n) return [sx / n, sy / n, sz / n];
+      }
+      return getPivotAnchorWorld(selectedObject);
+    };
+    const setWorkplaneOffsetToSelection = () => {
+      if (_wpLockedSay()) return false;
+      if (!selectedObject) { showAppNotice('Select an object (or points with Direct Select) to move the workplane to it', { kind: 'warn' }); return false; }
+      if (_wpOffsetFollowsSel()) { showAppNotice('This workplane already follows the selection - its offset is measured from it', { kind: 'warn' }); return false; }
+      const a = _wpSelAnchorWorld(); if (!a) return false;
+      const keep = activeWorkplane.offset; activeWorkplane.offset = 0;
+      let pl; try { pl = getWorkingPlane(); } finally { activeWorkplane.offset = keep; }
+      const n = pl.normal, nn = vectorDot(n, n);
+      if (!(nn > 1e-12)) return false;
+      const value = vectorDot(vectorSubtract(a, pl.point), n) / nn;
+      if (!isFinite(value)) return false;
+      pushUndoState();
+      activeWorkplane.offset = value;
+      _syncWpOffsetUI();
+      requestRender();
+      pushUndoState('Workplane offset to selection');
+      return true;
     };
 
     // (v20261012o) ONE object out of the scene: its DOM (recursively), the stubborn
@@ -116236,8 +116334,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
         const gsInp = document.getElementById('gridSizeInput');
         if (gsInp && document.activeElement !== gsInp) gsInp.value = toDisplay(activeWorkplane.gridSize).toFixed(2);
         // Update workplane offset display
-        const wpOff = document.getElementById('custom-offset-z-field');
-        if (wpOff && document.activeElement !== wpOff) wpOff.value = toDisplay(activeWorkplane.offset).toFixed(2);
+        _syncWpOffsetUI();   // v20261129a: the panel field and the top bar's mirror
         // Update step on number inputs to match new display scale
         updateSpatialInputSteps(toDisplay(KEYBOARD_NUDGE_AMOUNT));
         updateQuickStyleBar();

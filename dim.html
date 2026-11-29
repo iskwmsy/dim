@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- dim v20261129k -->
+<!-- dim v20261129o -->
 
 <!--
   MIT License
@@ -6855,6 +6855,10 @@
            target (the pointer resolves THROUGH it); stripped from every export beside #pathHighlightGroup. -->
       <g id="hoverHighlightGroup" style="pointer-events: none;"></g>
       <g id="pathHighlightGroup"></g>
+      <!-- WORKPLANE PULL HANDLE (v20261129l, PLAN-workplane-offset-topbar-261128 S3): the handle on a corner of the workplane's grid that slides
+           the plane along its normal (_wpPullDraw). Under the selection's gizmo; stripped from every export beside #targetGizmoGroup; hidden with
+           the guides. -->
+      <g id="wpPullGroup"></g>
       <g id="selectionGizmoGroup"></g>
       <path id="penPreviewPath" fill="none" stroke="var(--accent-ink)" stroke-opacity="0.4" stroke-width="1.5"
         vector-effect="non-scaling-stroke" style="pointer-events: none; display: none;" />
@@ -18227,6 +18231,38 @@
       _toolSessionsCommitted();   // v20261116o
       return diffs.length > 0;
     };
+    // THE SCRUB HOLDS THE WINDOWS (v20261129m). A coalescing window is TIME-based: it commits 300 ms after the last push. A number field's
+    // scrub pushes once per write, so a hand that PAUSES mid-scrub for longer than that - or a frame slower than that between two moves -
+    // split one gesture into several entries (measured: four 450 ms pauses on the top-bar Offset = 3 entries, and one Cmd+Z took back only
+    // the last stretch). While _coalesceHold is set (attachFieldScrub, from the scrub's first write to its end) the three timers re-arm
+    // instead of committing; the scrub's end clears it and the window then closes 300 ms after the last write, as before. An explicit commit
+    // (an undo's preamble, _fieldEditMark / _fieldEditCancel) is not a timer and is not held.
+    let _coalesceHold = false;
+    // THE PRESS HOLDS THEM TOO (v20261129n): the same split hit every gesture that coalesces while a button is down - the camera HUD pills
+    // (one push at the press, then the window closed 300 ms into the drag and the rest of the move became a second entry at the next push)
+    // and the vanishing point marks (a push per move: a pause split them). While a trusted pointer is down (_pointerHold) the three timers
+    // re-arm as they do for a scrub. The PRESS first commits the windows opened before it (a typed field's, a wheel zoom's), so the gesture
+    // never merges into an earlier edit - _fieldEditMark's commit, at the press. Released on pointerup / pointercancel / mouseup, window blur,
+    // and a trusted move with no button held (a release the page never saw). Synthetic events (the probes', DragRelay's) neither set nor clear it.
+    let _pointerHold = false;
+    const _coalesceHeld = () => _coalesceHold || _pointerHold;
+    window.addEventListener('pointerdown', (e) => {
+      if (!e.isTrusted) return;
+      if (!_pointerHold) {
+        try {
+          if (_sceneCoalesceTimer) { clearTimeout(_sceneCoalesceTimer); _sceneCoalesceTimer = null; _commitSceneCoalesced(true); _scheduleHistoryUpdate(); }
+          if (_cameraCoalesceTimer) { clearTimeout(_cameraCoalesceTimer); _cameraCoalesceTimer = null; _commitCameraCoalesced(true); _scheduleHistoryUpdate(); }
+          if (_animCoalesceTimer) { clearTimeout(_animCoalesceTimer); _animCoalesceTimer = null; _commitAnimCoalesced(true); _scheduleHistoryUpdate(); }
+        } catch (err) { }
+      }
+      _pointerHold = true;
+    }, true);
+    const _pointerHoldOff = (e) => { if (e && e.isTrusted === false) return; _pointerHold = false; };
+    window.addEventListener('pointerup', _pointerHoldOff, true);
+    window.addEventListener('pointercancel', _pointerHoldOff, true);
+    window.addEventListener('mouseup', _pointerHoldOff, true);
+    window.addEventListener('blur', () => { _pointerHold = false; });
+    window.addEventListener('mousemove', (e) => { if (_pointerHold && e.isTrusted && e.buttons === 0) _pointerHold = false; }, true);
     const pushUndoStateCoalesced = (delay = 300) => {
       renderCacheEpoch++;   // ANIMATION RENDER CACHE: undo:scene-coalesced
       if (!_sceneCoalesceBeforeState && !_sceneCoalesceTimer) {
@@ -18246,11 +18282,13 @@
         clearTimeout(_sceneCoalesceTimer);
         _sceneCoalesceTimer = null;
       }
-      _sceneCoalesceTimer = setTimeout(() => {
+      const fire = () => {
+        if (_coalesceHeld()) { _sceneCoalesceTimer = setTimeout(fire, delay); return; }   // v20261129m: a scrub in progress keeps its window
         _commitSceneCoalesced(true);
         _sceneCoalesceTimer = null;
         _scheduleHistoryUpdate();
-      }, delay);
+      };
+      _sceneCoalesceTimer = setTimeout(fire, delay);
     };
 
     // --- Camera Undo Push (diff-based) ---
@@ -18306,11 +18344,13 @@
         clearTimeout(_cameraCoalesceTimer);
         _cameraCoalesceTimer = null;
       }
-      _cameraCoalesceTimer = setTimeout(() => {
+      const fire = () => {
+        if (_coalesceHeld()) { _cameraCoalesceTimer = setTimeout(fire, delay); return; }   // v20261129m: a scrub in progress keeps its window
         _commitCameraCoalesced(true);
         _cameraCoalesceTimer = null;
         _scheduleHistoryUpdate();
-      }, delay);
+      };
+      _cameraCoalesceTimer = setTimeout(fire, delay);
     };
 
     // --- Restore Helpers ---
@@ -18837,11 +18877,13 @@
         clearTimeout(_animCoalesceTimer);
         _animCoalesceTimer = null;
       }
-      _animCoalesceTimer = setTimeout(() => {
+      const fire = () => {
+        if (_coalesceHeld()) { _animCoalesceTimer = setTimeout(fire, delay); return; }   // v20261129m: a scrub in progress keeps its window
         _commitAnimCoalesced(true);
         _animCoalesceTimer = null;
         _scheduleHistoryUpdate();
-      }, delay);
+      };
+      _animCoalesceTimer = setTimeout(fire, delay);
     };
 
     // --- Flush outstanding animation diffs ---
@@ -21851,7 +21893,11 @@
     // along the stalk. Hot (under the pointer or in the hand) the disc is solid accent with the arrowhead white in it, the stalk the accent - the
     // letter keys' hot look. Until then: a 2 px stalk 64 px long ending in a solid 16 px disc in the ink. The children keep their order
     // [stalk, disc, ...] - probes press the disc as children[1].
-    const _pullHandleDraw = (id, tag, geo, scale) => {
+    // opts (v20261129l, the workplane's pull handle): { host, ink, opacity, hot } - the group it lives in (#selectionGizmoGroup by default),
+    // the ink of the stalk / head / cross at rest and its stroke-opacity (the GRID's colour for the workplane's handle), and hot when the
+    // caller tracks its own drag. Absent = the 3D Shape / Spiral handles exactly as before (no stroke-opacity attribute is written).
+    const _pullHandleDraw = (id, tag, geo, scale, opts) => {
+      const host = (opts && opts.host) || selectionGizmoGroup;
       let g = document.getElementById(id);
       if (!geo) { if (g) g.style.display = 'none'; return; }
       if (!g || g.children.length < 5) {
@@ -21865,12 +21911,12 @@
         for (const e of [line, disc, twin]) { e.setAttribute('data-axis', tag); e.style.cursor = 'pointer'; }
         for (const e of [twin, line, disc, head, cross]) g.appendChild(e);
         g.insertBefore(line, twin); g.insertBefore(disc, twin);   // the order [stalk, disc, twin, head, cross]: children[1] stays the disc
-        selectionGizmoGroup.appendChild(g);
+        host.appendChild(g);
       }
       const [line, disc, twin, head, cross] = g.children;
       const gc = selectionGizmoElements.colors || _readGizmoColors();
-      const hot = dragMode === tag || hoveredGizmoAxis === tag;
-      const ink = gc.z, col = hot ? gc.zActive : ink, W = (typeof GizmoMarks !== 'undefined' ? GizmoMarks.W : 1) / scale, L = SHAPE3D_HANDLE_PX / scale;
+      const hot = (opts && opts.hot !== undefined) ? !!opts.hot : (dragMode === tag || hoveredGizmoAxis === tag);
+      const ink = (opts && opts.ink) || gc.z, col = hot ? gc.zActive : ink, W = (typeof GizmoMarks !== 'undefined' ? GizmoMarks.W : 1) / scale, L = SHAPE3D_HANDLE_PX / scale;
       const u = geo.sdir, n = [-u[1], u[0]], f0 = geo.f0, tip = [f0[0] + u[0] * L, f0[1] + u[1] * L];
       line.setAttribute('x1', f0[0]); line.setAttribute('y1', f0[1]); line.setAttribute('x2', tip[0]); line.setAttribute('y2', tip[1]);
       line.setAttribute('stroke', col); line.setAttribute('stroke-width', W);
@@ -21884,7 +21930,8 @@
       const c = 3.5 / scale;
       cross.setAttribute('d', `M ${f0[0] - c} ${f0[1]} H ${f0[0] + c} M ${f0[0]} ${f0[1] - c} V ${f0[1] + c}`);
       cross.setAttribute('stroke', ink); cross.setAttribute('stroke-width', W);
-      if (g.parentNode !== selectionGizmoGroup || g !== selectionGizmoGroup.lastChild) selectionGizmoGroup.appendChild(g);   // above the gizmo's own elements
+      if (opts && opts.opacity !== undefined) { const o = String(opts.opacity); line.setAttribute('stroke-opacity', hot ? '1' : o); head.setAttribute('stroke-opacity', hot ? '1' : o); cross.setAttribute('stroke-opacity', o); }
+      if (g.parentNode !== host || g !== host.lastChild) host.appendChild(g);   // above the gizmo's own elements
       g.style.display = '';
     };
     const SHAPE3D_HANDLE_FLAT = 0.25;    // the axis shorter on screen than this fraction of its length (within ~15 deg of the line of sight): the handle points UP the screen
@@ -22166,6 +22213,188 @@
       g.style.display = '';
     };
     // --- /SPIRAL: THE HEIGHT PULL ---
+    // --- WORKPLANE PULL HANDLE (v20261129l, PLAN-workplane-offset-topbar-261128 S3) ---
+    // The owner, on the interactive mock (2026-11-29): "put the arrow on one corner of the workplane and works like A", then "prefer F with always
+    // show. make the colour match the grid." A pull handle (_pullHandleDraw - cross at the foot, 1 px stalk of SHAPE3D_HANDLE_PX, open head, the
+    // transparent grabs) standing on a CORNER of the workplane's grid along the direction the Offset grows, and sliding the plane along its normal.
+    //   WHERE: the grid corner (the outermost lines' crossing, +-c with c the last line inside GRID_EXTENT) nearest the visible canvas's
+    //     LOWER-LEFT whose picture is WP_PULL.IN_PX inside that box (between the side panels, the top bar and the timeline - the pills' box);
+    //     with no corner there (zoomed in), the point of the grid's outer edge nearest that corner (sampled, WP_PULL.EDGE_N steps a side).
+    //     The choice is held in the grid's OWN (a, b), so the handle rides with the plane exactly as the grid does, and it is STICKY: kept until
+    //     its foot leaves the box (WP_PULL.OUT_PX in), the plane's mode / spacing changes or the canvas changes size - the mock re-picked on
+    //     release and the handle jumped; a pick made before the layout (no box yet) is never kept (`null`, picked again next frame).
+    //   WHEN: always, with the grid - hidden on Tab (it is a control, not grid: showGuides), with the grid hidden, at Grid Opacity 0, on a LOCKED
+    //     workplane (it could not act), and where the plane has no matrix (object-local with nothing selected).
+    //   COLOUR: at rest the stalk, the head and the cross are the GRID's - gridColor at gridOpacity (the prefs updateVisualGrid's _styleBase
+    //     reads), so it follows Grid Color / Opacity; hot (under the pointer, in the hand) it is the pull handle's accent state. The weight stays
+    //     the handle's 1 px on screen (the grid's gridWeight is in frame units and scales with zoom - a control keeps its size).
+    //   THE DRAG: its own listeners, the vanishing point marks' pattern (a capture press on the grab, window move / up, a capture Escape, and
+    //     _cancelLiveDrag's first check for the pointer lock). The screen direction and px per unit are _shape3dHandleScreen's measure (the
+    //     REAL matrix through worldPerPixelAt; straight UP the screen when the normal points within ~15 deg of the eye, SHAPE3D_HANDLE_FLAT),
+    //     frozen at the press. It writes activeWorkplane.offset (Snap to Grid: the grid's spacing), both Offset fields through _syncWpOffsetUI,
+    //     inside ONE scene undo entry: a baseline push at the press and the labelled push at the release (S2's pair, not the field's 300 ms
+    //     coalescing window - measured: under a slow frame the window closed between moves and a 10-move drag left 10 entries); Esc puts the
+    //     press's offset back and pushes nothing. The readout: a dashed movement arrow from the press's foot (6 4, open
+    //     head, the start a cross - DragReadout's marks) and an Offset pill beside the tip (DragReadout's pool, key 'wpo').
+    //   Not exported: #wpPullGroup is stripped with the guides. Switch: WP_PULL.ON (false = no handle, the canvas of v20261129k).
+    const WP_PULL = { ON: true, IN_PX: 48, OUT_PX: 12, EDGE_N: 64, TAG: 'wp-offset' };
+    let _wpPullPick = null;    // { ab: [a, b] in the grid's model plane, key } - the sticky choice
+    let _wpPullGeo = null;     // this frame's handle (frame units): { f0, sdir, pxPerUnit, Fw, ... } - what a press reads
+    let _wpPullDrag = null;    // { x0, y0, off0, sdir, pxPerUnit, foot0 }
+    // THE KEPT PICTURE (v20261129o, the owner: "after drag the number disappears and unable to tweak. Can you make it turn to pills and editable
+    // like how other gizmos work?"): a drag that moved the plane leaves its movement arrow and its Offset pill on the canvas, and the pill is a
+    // DragReadout canvas pill bound to the Offset (_wpPullBinding, key 'wpo' in _canvasBinding) - drag it sideways or up / down to scrub, click
+    // to type, Esc in the editor puts the value back, as the move gizmo's x / y / z pills. Kept until a press elsewhere on the canvas, a new
+    // drag of the handle, or the handle moving to another corner / hiding. Its writes go through the panel field (the one writer): one coalesced
+    // undo entry per edit (a scrub is held open by the press, v20261129n).
+    let _wpPullKept = null;    // { foot0, ab, key } - the start the arrow is measured from, and the pick it was made on
+    const _wpPullGroupEl = () => document.getElementById('wpPullGroup');
+    // the grid's corner value: the last line inside GRID_EXTENT (updateVisualGrid's loop; the first line is its negative)
+    const _wpPullC = () => { const sp = (activeWorkplane && activeWorkplane.gridSize > 0) ? activeWorkplane.gridSize : 1; return Math.round(Math.floor(GRID_EXTENT / sp + 1e-9) * sp * 1000) / 1000; };
+    const _wpPullModel = (grid, ab) => grid === 'yz' ? [0, ab[0], ab[1]] : [ab[0], ab[1], 0];
+    // the visible canvas in FRAME units: [left, top, right, bottom] (null before the layout)
+    const _wpPullBox = (scale) => {
+      try {
+        const svg = mainGroup.ownerSVGElement, sr = svg.getBoundingClientRect();
+        if (!(sr.width > 0 && sr.height > 0)) return null;
+        const rc = (id) => { const e = document.getElementById(id); return (e && e.getClientRects().length > 0) ? e.getBoundingClientRect() : null; };
+        const lp = rc('leftPanelContainer'), rp = rc('rightPanelContainer'), tb = rc('quickStyleBar'), tl = rc('timelinePanel');
+        const L = Math.max(sr.left, lp ? lp.right : sr.left), T = Math.max(sr.top, tb ? tb.bottom : sr.top), R = Math.min(sr.right, rp ? rp.left : sr.right), B = Math.min(sr.bottom, tl ? tl.top : sr.bottom);
+        if (!(R - L > 2 * WP_PULL.IN_PX && B - T > 2 * WP_PULL.IN_PX)) return null;
+        const ox = sr.left + width / 2 + CANVAS_OFFSET_X, oy = sr.top + height / 2 + CANVAS_OFFSET_Y;
+        return [(L - ox) / scale, (T - oy) / scale, (R - ox) / scale, (B - oy) / scale];
+      } catch (e) { return null; }
+    };
+    const _wpPullIn = (p, box, m) => !!p && p[0] > box[0] + m && p[0] < box[2] - m && p[1] > box[1] + m && p[1] < box[3] - m;
+    // pure-ish: the choice for this view (null = nothing of the grid is inside the box)
+    const _wpPullChoose = (grid, M, P, box, scale) => {
+      const c = _wpPullC(), anchor = [box[0], box[3]];
+      const d2 = (p) => (p[0] - anchor[0]) ** 2 + (p[1] - anchor[1]) ** 2;
+      let best = null, bd = Infinity;
+      for (const ab of [[c, c], [-c, c], [c, -c], [-c, -c]]) {
+        const p = P(transformVertex(_wpPullModel(grid, ab), M)); if (!_wpPullIn(p, box, WP_PULL.IN_PX / scale)) continue;
+        const d = d2(p); if (d < bd) { bd = d; best = ab; }
+      }
+      if (best) return best;
+      const N = WP_PULL.EDGE_N;
+      for (let i = 0; i <= N; i++) {
+        const t = -c + 2 * c * i / N;
+        for (const ab of [[t, c], [t, -c], [c, t], [-c, t]]) {
+          const p = P(transformVertex(_wpPullModel(grid, ab), M)); if (!_wpPullIn(p, box, WP_PULL.IN_PX / 2 / scale)) continue;
+          const d = d2(p); if (d < bd) { bd = d; best = ab; }
+        }
+      }
+      return best;
+    };
+    const _wpPullScreen = (vpMatrix, wp, scale) => {
+      const P = (q) => { const t = q && transformVertex(q, vpMatrix); if (!t || (NearClip.active(vpMatrix) && !NearClip.inT(t))) return null; return [(t[0] * FRAME_SIZE) / 2, (-t[1] * FRAME_SIZE) / 2]; };
+      const key = activeWorkplane.mode + '|' + wp.grid + '|' + _wpPullC() + '|' + width + 'x' + height;
+      let pk = _wpPullPick;
+      const footOf = (ab) => P(transformVertex(_wpPullModel(wp.grid, ab), wp.modelMat));
+      if (!_wpPullDrag) {
+        const box = _wpPullBox(scale);
+        if (!box) return null;   // before the layout: nothing is picked (and nothing kept)
+        if (!pk || pk.key !== key || !_wpPullIn(footOf(pk.ab), box, WP_PULL.OUT_PX / scale)) {
+          const ab = _wpPullChoose(wp.grid, wp.modelMat, (q) => P(q), box, scale);
+          _wpPullPick = pk = ab ? { ab, key } : null;
+        }
+      }
+      if (!pk) return null;
+      const m = _wpPullModel(wp.grid, pk.ab);
+      const wp1 = workplaneModelMatrix(activeWorkplane.mode, activeWorkplane.offset + 1); if (!wp1) return null;
+      const Fw = transformVertex(m, wp.modelMat).slice(0, 3), F1 = transformVertex(m, wp1.modelMat).slice(0, 3);
+      const az = vectorSubtract(F1, Fw), azLen = vectorLength(az);   // the world step of one unit of Offset at the corner
+      if (!(azLen > 1e-12)) return null;
+      const S = getViewScale();
+      const wpp = worldPerPixelAt(Fw, vectorLength(vectorSubtract(Fw, activeCamera.position)));
+      const f0 = P(Fw); if (!f0) return null;
+      const eps = wpp * 40, f1 = P(vectorAdd(Fw, vectorScale(az, eps / azLen)));
+      const lenPx = f1 ? Math.hypot(f1[0] - f0[0], f1[1] - f0[1]) * S : 0;
+      if (lenPx >= 40 * SHAPE3D_HANDLE_FLAT) return { f0, Fw, sdir: [(f1[0] - f0[0]) * S / lenPx, (f1[1] - f0[1]) * S / lenPx], pxPerUnit: lenPx / eps * azLen, upright: false, S };
+      return { f0, Fw, sdir: [0, -1], pxPerUnit: azLen / wpp, upright: true, S };   // the normal points at the eye: pull straight up the screen
+    };
+    const _wpPullShown = () => WP_PULL.ON && !!activeWorkplane && !activeWorkplane.lock && gridOpacity > 0;
+    // Drawn every frame from render() after the grid; wp = workplaneModelMatrix() while the grid AND the guides show, else null (hidden).
+    const _wpPullDraw = (vpMatrix, scale, wp) => {
+      const host = _wpPullGroupEl(); if (!host) return;
+      const geo = (wp && _wpPullShown()) ? _wpPullScreen(vpMatrix, wp, scale) : null;
+      _wpPullGeo = geo;
+      if (!geo && _wpPullDrag) _wpPullDragEnd();   // the plane went (locked, hidden, mode changed by a key): the drag ends where it is
+      if (_wpPullKept && (!geo || !_wpPullPick || _wpPullPick.key !== _wpPullKept.key || _wpPullPick.ab[0] !== _wpPullKept.ab[0] || _wpPullPick.ab[1] !== _wpPullKept.ab[1])) _wpPullKept = null;   // hidden, or another corner: the picture goes
+      _pullHandleDraw('wpPullHandle', WP_PULL.TAG, geo, scale, { host, ink: gridColor, opacity: gridOpacity, hot: !!_wpPullDrag || hoveredGizmoAxis === WP_PULL.TAG });
+      // the movement while in the hand: the press's foot (a cross) -> the foot now, dashed 6 4 with an open head (DragReadout's marks)
+      let mv = document.getElementById('wpPullMove');
+      if (!mv) { mv = document.createElementNS(svgNS, 'g'); mv.setAttribute('id', 'wpPullMove'); mv.style.pointerEvents = 'none'; host.insertBefore(mv, host.firstChild); }
+      mv.replaceChildren();
+      const d = _wpPullDrag || _wpPullKept;
+      if (!d || !geo) return;
+      const t0 = transformVertex(d.foot0, vpMatrix);
+      if (!t0 || (NearClip.active(vpMatrix) && !NearClip.inT(t0))) return;
+      const a = [(t0[0] * FRAME_SIZE) / 2, (-t0[1] * FRAME_SIZE) / 2], b = geo.f0, len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const el = (tag, attrs) => { const e = document.createElementNS(svgNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); mv.appendChild(e); return e; };
+      DragReadout._centreMark(el, a, scale);
+      if (len * scale < 3) return;
+      el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: 'var(--accent-ink)', 'stroke-width': DragReadout.MARK_W / scale, 'stroke-dasharray': (6 / scale) + ' ' + (4 / scale), 'stroke-linecap': 'butt' });
+      DragReadout._head(el, b, [(b[0] - a[0]) / len, (b[1] - a[1]) / len], scale);
+    };
+    // the Offset pill beside the tip while in the hand and in the kept picture - called from DragReadout._drawInner (its pool is swept per draw)
+    const _wpPullPill = (D, scale) => {
+      const g = _wpPullGeo; if (!(_wpPullDrag || _wpPullKept) || !g) return;
+      const L = SHAPE3D_HANDLE_PX / scale, tip = [g.f0[0] + g.sdir[0] * L, g.f0[1] + g.sdir[1] * L];
+      const sx = g.sdir[0] >= 0 ? 1 : -1;   // the side the stalk leans away from, so the pill never covers it
+      // (v20261129o) level with the tip, or with the FOOT when the tip's block (the pill and its title above it, ~38 px) would cross the visible
+      // canvas's top or bottom - the default view puts the handle on the far corner, just under the top bar
+      const box = _wpPullBox(scale), half = 26 / scale, fits = (y) => !box || (y - half > box[1] && y + half < box[3]);
+      const y = fits(tip[1]) ? tip[1] : (fits(g.f0[1]) ? g.f0[1] : tip[1]);
+      D._placePill('wpo', [tip[0] + sx * (16 + 36) / scale, y], D.fmtNum(toDisplay(activeWorkplane.offset), true), 'Offset', scale);
+    };
+    const _wpPullDragStart = (e) => {
+      const g = _wpPullGeo; if (!g || !_wpPullShown()) return false;
+      pushUndoState();   // the baseline: any drift before the press is its own entry (the release pushes the drag's ONE entry)
+      _wpPullKept = null;
+      _wpPullDrag = { x0: e.clientX, y0: e.clientY, off0: activeWorkplane.offset, sdir: g.sdir, pxPerUnit: g.pxPerUnit, foot0: g.Fw.slice() };
+      requestRender();
+      return true;
+    };
+    const _wpPullDragTo = (clientX, clientY) => {
+      const d = _wpPullDrag; if (!d) return;
+      let v = d.off0 + ((clientX - d.x0) * d.sdir[0] + (clientY - d.y0) * d.sdir[1]) / d.pxPerUnit;
+      if (Snap.grid() && activeWorkplane.gridSize > 0) v = Math.round(v / activeWorkplane.gridSize) * activeWorkplane.gridSize;
+      if (!isFinite(v)) return;
+      activeWorkplane.offset = v;
+      _syncWpOffsetUI();
+      try { SubView.markDirty(); } catch (err) { }
+      requestRender();
+    };
+    const _wpPullDragEnd = () => {
+      const d = _wpPullDrag; if (!d) return; _wpPullDrag = null;
+      if (activeWorkplane.offset !== d.off0 && _wpPullPick) _wpPullKept = { foot0: d.foot0, ab: _wpPullPick.ab.slice(), key: _wpPullPick.key };   // moved: the picture stays
+      pushUndoState('Workplane offset'); requestRender();   // nothing changed = no entry
+    };
+    // the kept pill's binding (DragReadout's interface): the number is the Offset in the display unit; a write goes through the panel field
+    let _wpPullB = null;
+    const _wpPullBinding = () => {
+      if (!_wpPullKept || _wpPullDrag || !_wpPullShown()) return null;
+      return _wpPullB || (_wpPullB = {
+        perPx: DragReadout.SCRUB_PER_PX, step: '1',
+        read() { return toDisplay(activeWorkplane.offset); },
+        write(v) { if (!Number.isFinite(v) || !_wpPullShown()) return; wpOffsetInput.value = String(v); wpOffsetInput.dispatchEvent(new Event('input', { bubbles: true })); },
+        // Escape in the editor: the offset exactly as it was (the field's text holds two decimals)
+        snapshot() { return activeWorkplane.offset; },
+        restore(o) { if (!Number.isFinite(o)) return; pushUndoStateCoalesced(); activeWorkplane.offset = o; _syncWpOffsetUI(); requestRender(); },
+        inert() { return false; }
+      });
+    };
+    const _wpPullDragCancel = () => {
+      const d = _wpPullDrag; if (!d) return false;
+      _wpPullDrag = null;
+      activeWorkplane.offset = d.off0;
+      _syncWpOffsetUI();
+      try { SubView.markDirty(); } catch (err) { }
+      requestRender();
+      return true;
+    };
+    // --- /WORKPLANE PULL HANDLE ---
     // --- SPHERE (v20261003l, owner 2026-10-03) ---------------------------------
     // "Different from cuboid, this will be a mirror of revolve and not a set of
     // grouped faces": the sphere IS one Path with revolve settings - a half circle
@@ -32893,7 +33122,7 @@
         } else els = document.elementsFromPoint(x, y);
         for (const el of els) {
           if (skip && (el === skip || skip.contains(el))) continue;
-          if (el.closest && el.closest('#selectionGizmoGroup, #pathHighlightGroup, #hoverHighlightGroup, #alignGhostGroup' /* ALIGN (v20261104d) */ + ', #frameMarkGroup' /* FRAME (v20261104f) */ + ', #vpMarkGroup' /* VANISHING POINT V4 (v20261127q) */ + ', #outlinePathsGroup' /* OUTLINE-VIEW (v20261123z) */)) continue;
+          if (el.closest && el.closest('#selectionGizmoGroup, #pathHighlightGroup, #hoverHighlightGroup, #alignGhostGroup' /* ALIGN (v20261104d) */ + ', #frameMarkGroup' /* FRAME (v20261104f) */ + ', #vpMarkGroup' /* VANISHING POINT V4 (v20261127q) */ + ', #wpPullGroup' /* (v20261129l) */ + ', #outlinePathsGroup' /* OUTLINE-VIEW (v20261123z) */)) continue;
           if (el.tagName === 'INPUT' && el.type === 'color') return this.normHex(el.value);
           if (el.classList && el.classList.contains('cp-cell') && el.dataset && el.dataset.cpHex) return this.normHex(el.dataset.cpHex);
           if (typeof SVGGeometryElement !== 'undefined' && el instanceof SVGGeometryElement) {
@@ -94375,6 +94604,18 @@
       window.addEventListener('mousemove', (e) => { if (_vpMarkDrag) _vpMarkDragTo(e.clientX, e.clientY); });
       window.addEventListener('mouseup', () => { if (_vpMarkDrag) _vpMarkDragEnd(); });
       document.addEventListener('keydown', (e) => { if (_vpMarkDrag && e.key === 'Escape') { _vpMarkDragCancel(); e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+      // WORKPLANE PULL HANDLE (v20261129l): the same four listeners - a press on its grab (data-axis 'wp-offset') before every other canvas press
+      // (v20261129o) a press anywhere else on the canvas ends the kept picture (the pills are HTML over the canvas, not in it)
+      svg.addEventListener('mousedown', (e) => { if (_wpPullKept && !(e.target && e.target.dataset && e.target.dataset.axis === WP_PULL.TAG)) { _wpPullKept = null; requestRender(); } }, true);
+      svg.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || e.altKey) return; const t = e.target; if (!t || !t.dataset || t.dataset.axis !== WP_PULL.TAG) return;
+        if (!_wpPullDragStart(e)) return;
+        DragRelay.arm(e, 'arrow');   // CONTINUOUS DRAG: past the window's edge
+        e.preventDefault(); e.stopImmediatePropagation();
+      }, true);
+      window.addEventListener('mousemove', (e) => { if (_wpPullDrag) _wpPullDragTo(e.clientX, e.clientY); });
+      window.addEventListener('mouseup', () => { if (_wpPullDrag) _wpPullDragEnd(); });
+      document.addEventListener('keydown', (e) => { if (_wpPullDrag && e.key === 'Escape') { _wpPullDragCancel(); e.preventDefault(); e.stopImmediatePropagation(); } }, true);
       // (v20261115g, A4) the motion path's key points and line - before the fold handles' listener and the tool's onMouseDown
       svg.addEventListener('mousedown', (e) => { if (e.button !== 0) return; _travelPress = null; _travelPressAt(e); }, true);
       let _fhDrag = null;
@@ -101565,6 +101806,7 @@
           drawTargetGizmo(vpMatrix);
         }
       }
+      try { _wpPullDraw(vpMatrix, scale, (showGrid && showGuides) ? workplaneModelMatrix() : null); } catch (e) { }   // WORKPLANE PULL HANDLE (v20261129l)
       CamMatchSession.draw(vpMatrix, scale);   // CAMERA-MATCH (v20261018y): the match handles, every frame while a session runs
       try { drawOutlinePaths(vpMatrix); } catch (e) { console.warn('[outline view]', e); }   // OUTLINE-VIEW (v20261123z): NOT under showGuides - Tab keeps the paths
       // The overlay is rebuilt only on frames where drawReferenceImage runs;
@@ -103992,6 +104234,7 @@
     };
     // Idempotent: the pointer-lock exit and the keydown arrive in either order (DragRelay); the second call finds no record.
     const _cancelLiveDrag = () => {
+      if (_wpPullDrag) return _wpPullDragCancel();   // WORKPLANE PULL HANDLE (v20261129l): the press's offset back
       if (_vpMarkDrag) return _vpMarkDragCancel();   // VANISHING POINT H3 (v20261127s): a mark's drag puts the press's pose back
       // (v20261115y) the motion path's key drag cancels here too: under the pointer lock DragRelay._onKey takes the Escape and calls only
       // this (measured: the timeline's early Esc listener never saw it, the key stayed moved and the release committed it)
@@ -109844,7 +110087,7 @@
       // axis gizmo never exports. The hidden-element sweep above already
       // dropped the lines of the inactive grid planes, so what ships is what
       // the canvas shows.
-      const idsToRemove = ['outlinePathsGroup' /* OUTLINE-VIEW (v20261123z) */, 'vertexGizmoGroup', 'pathHighlightGroup', 'hoverHighlightGroup' /* HOVER AND DRILL (v20261103a) */, 'alignGhostGroup' /* ALIGN (v20261104d) */, 'frameMarkGroup' /* FRAME (v20261104f, P-F5) */, 'vpMarkGroup' /* VANISHING POINT V4 (v20261127q) */, 'targetGizmoGroup', 'selectionGizmoGroup', 'refImageGroup',
+      const idsToRemove = ['outlinePathsGroup' /* OUTLINE-VIEW (v20261123z) */, 'vertexGizmoGroup', 'pathHighlightGroup', 'hoverHighlightGroup' /* HOVER AND DRILL (v20261103a) */, 'alignGhostGroup' /* ALIGN (v20261104d) */, 'frameMarkGroup' /* FRAME (v20261104f, P-F5) */, 'vpMarkGroup' /* VANISHING POINT V4 (v20261127q) */, 'wpPullGroup' /* WORKPLANE PULL HANDLE (v20261129l) */, 'targetGizmoGroup', 'selectionGizmoGroup', 'refImageGroup',
         'gizmoGroup',
         'camMatchHandles' /* CAMERA-MATCH (v20261030j): a session's handles sit in #mainGroup, shown - a Cmd+C mid-session shipped them */,
         'rasterHelperViewImage' /* RASTER HELPER — the aligned debug overlay never exports */];
@@ -113440,6 +113683,9 @@
         input.addEventListener('keydown', (e) => {
           e.stopPropagation();
           if (e.key === 'Escape') { e.preventDefault(); close(false); }
+          // (v20261129o) Enter keeps the typed value and closes the editor. A pill bound to a tool session never saw its Enter here (the session's
+          // window-capture Enter submits and blurs first); the workplane's Offset pill has no session, and its editor stayed open with the caret in it
+          else if (e.key === 'Enter') { e.preventDefault(); close(true); }
           else if (e.key === 'Tab') {
             e.preventDefault();
             const g = (entry.group ? entry.group() : []).filter(x => x && x.binding && !x.binding.inert());
@@ -113504,7 +113750,7 @@
       },
       // ---- the pills AT THE DRAG (E2): what each is bound to - only in the KEPT picture of a move, under the V / A tool
       CANVAS_FORM: { x: 'moveDeltaPosX', y: 'moveDeltaPosY', z: 'moveDeltaPosZ', d: 'moveDeltaDist' },
-      CANVAS_TIP: { x: 'World x moved', y: 'World y moved', z: 'World z moved', d: 'Distance moved', depth: 'Moved toward (+) or away from (-) the camera', s3w: 'Width', s3h: 'Height', s3d: 'Depth (the face opposite the handle stays put)', s3r: 'Radius', rot: 'Angle turned about this ring', shr: 'Radius', shrx: 'Radius along the shape\'s x', shry: 'Radius along the shape\'s y', shin: 'Inner radius, as a fraction of the outer', exd: 'Extrude depth', scx: 'Scale x', scy: 'Scale y', scz: 'Scale z', spr: 'Radius - where the spiral ends', sps: 'Start radius', spa: 'Angle of one step', sph: 'Height along the workplane\'s normal (may be negative)' },
+      CANVAS_TIP: { x: 'World x moved', y: 'World y moved', z: 'World z moved', d: 'Distance moved', depth: 'Moved toward (+) or away from (-) the camera', s3w: 'Width', s3h: 'Height', s3d: 'Depth (the face opposite the handle stays put)', s3r: 'Radius', wpo: 'Workplane offset', rot: 'Angle turned about this ring', shr: 'Radius', shrx: 'Radius along the shape\'s x', shry: 'Radius along the shape\'s y', shin: 'Inner radius, as a fraction of the outer', exd: 'Extrude depth', scx: 'Scale x', scy: 'Scale y', scz: 'Scale z', spr: 'Radius - where the spiral ends', sps: 'Start radius', spa: 'Angle of one step', sph: 'Height along the workplane\'s normal (may be negative)' },
       _canvasBinding(key) {
         if (this.active || this.rot.active) return null;                       // decision 1: never mid-drag
         if (this.CANVAS_FORM[key]) return (this.sticky && this.last && this.moveSessionLive()) ? (this._canvasB[key] || (this._canvasB[key] = this.moveBinding(this.CANVAS_FORM[key]))) : null;
@@ -113513,6 +113759,7 @@
         if (key === 'rot') return (this.rot.kept && currentTool === 'rotate' && this.rot.obj && this.rot.obj === selectedObject) ? (this._canvasB.rot || (this._canvasB.rot = this.rotBinding())) : null;
         if (key === 's3w' || key === 's3d' || key === 's3h' || key === 's3r') return this.s3.binding(key);   // v20261003g: the cuboid's dimensions
         if (this.tm.FIELD[key]) return this.tm.binding(key);   // v20261122i: the 2D shape tools' radii, Extrude's depth
+        if (key === 'wpo') return _wpPullBinding();   // v20261129o: the workplane pull handle's kept Offset
         return null;
       },
       // DEPTH: the pill's number is the signed amount along the frozen depth axis u, and no drawer field holds that. The
@@ -113553,7 +113800,7 @@
       _canvasB: {},
       _canvasEntry(key) {
         const p = this._pillPool[key], b = p ? this._canvasBinding(key) : null; if (!b) return null;
-        return { key, pill: p.pill, valueEl: p.val, binding: b, group: () => ['x', 'y', 'z', 'd', 'depth', 'rot', 's3w', 's3h', 's3d', 's3r', 'shr', 'shrx', 'shry', 'shin', 'exd', 'scx', 'scy', 'scz', 'spr', 'sps', 'spa', 'sph'].filter(k => this._pillPool[k] && !this._pillPool[k].el.hidden).map(k => this._canvasEntry(k)).filter(Boolean) };
+        return { key, pill: p.pill, valueEl: p.val, binding: b, group: () => ['x', 'y', 'z', 'd', 'depth', 'rot', 's3w', 's3h', 's3d', 's3r', 'shr', 'shrx', 'shry', 'shin', 'exd', 'scx', 'scy', 'scz', 'spr', 'sps', 'spa', 'sph', 'wpo'].filter(k => this._pillPool[k] && !this._pillPool[k].el.hidden).map(k => this._canvasEntry(k)).filter(Boolean) };
       },
       // SCRUB (v20260916e): a drag on a pill changes its value - SCRUB_PER_PX
       // display units per pixel, Shift x10, Alt x0.1 (the number fields'
@@ -114635,6 +114882,7 @@
         if (this.ROTATE) { try { this.rot.draw(vpMatrix, scale, gz); } catch (e) { } }
         try { this.s3.draw(this, vpMatrix, scale); } catch (e) { }   // v20261003g: the pending cuboid's w / d / h
         try { this.tm.draw(this, vpMatrix, scale, gz); } catch (e) { }   // v20261122i: the 2D shape tools' radii, Extrude's depth
+        try { _wpPullPill(this, scale); } catch (e) { }   // v20261129l: the workplane pull handle's Offset
         const g = pathHighlightGroup; if (!g) return false;
         const NS = 'http://www.w3.org/2000/svg';
         const live = this.active;
@@ -118347,6 +118595,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
       const end = () => {
         const d = down; if (!d) return null; down = null;
         if (_fieldScrubCancel === cancel) _fieldScrubCancel = null;
+        if (d.scrubbing) _coalesceHold = false;   // v20261129m: the windows close 300 ms after the last write, as before the hold
         document.removeEventListener('mousemove', onMove);
         document.removeEventListener('mouseup', onUp);
         window.removeEventListener('keydown', onKey, true);
@@ -118364,6 +118613,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
           // (v20261117b) the mark a cancel rewinds to - taken before the first write, as a typed field takes it at its focus (an open coalescing
           // window is committed here as its own edit, so the rewind cannot take it along)
           try { down.mark = _fieldEditMark(); } catch (err) { down.mark = null; }
+          _coalesceHold = true;   // v20261129m THE SCRUB HOLDS THE WINDOWS: one gesture, one entry, however long it pauses
           down.lastX = e.clientX; down.lastY = e.clientY;   // the first delta after the lock is zero
           wrap.classList.add('scrubbing');
           document.documentElement.style.cursor = down.axis === 'h' ? 'ew-resize' : 'ns-resize';

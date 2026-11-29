@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- dim v20261129b -->
+<!-- dim v20261129k -->
 
 <!--
   MIT License
@@ -1857,6 +1857,11 @@
       height: var(--icon-size);
     }
 
+    /* SNAPPING (v20261129e, PLAN-snapping-panel-261129 S3): the Snapping tab's magnet is struck through while the master is off
+       (Snap.syncControls sets .snap-off on the tab), so the state reads from any tab. The tab's own ink (currentColor), never the accent. */
+    .left-tab [data-snap-slash] { display: none; }
+    .left-tab.snap-off [data-snap-slash] { display: inline; }
+
     /* Hide panel headers in left sidebar — tabs replace them */
     #leftPanelContainer .ui-panel>.ui-header {
       display: none;
@@ -2314,6 +2319,23 @@
       color: var(--text-muted);
       font-size: var(--font-size-small);
       line-height: 1.6;
+    }
+
+    /* SNAPPING (v20261129g): the Snapping tab's targets in two columns - each cell an ordinary .prop-row.prop-inline (label, then the tick) */
+    .snap-cols {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: var(--row-gap);
+      margin-top: var(--row-gap);
+    }
+
+    .snap-cols>.prop-row {
+      margin: 0;
+      min-width: 0;
+    }
+
+    .snap-guides-row {
+      margin-top: var(--row-gap);
     }
 
     /* Inline label + value on one line (DialKit pattern) */
@@ -4964,6 +4986,9 @@
     #dragPillLayer { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 5; pointer-events: none; }
     #dragPillLayer .drag-pill { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 6px; pointer-events: none; white-space: nowrap; }
     #dragPillLayer .drag-pill[hidden] { display: none; }
+    /* SNAPPING (v20261129h): the catch's name beside the snap ring - a small pill of the pills' own bar (canvas-hud-bar: follows the paper) */
+    #dragPillLayer .snap-catch { position: absolute; left: 0; top: 0; height: 20px; padding: 0 8px; border-radius: 10px; display: flex; align-items: center; font-size: 11px; line-height: 1; white-space: nowrap; pointer-events: none; }
+    #dragPillLayer .snap-catch[hidden] { display: none; }
     /* v20260921s (owner): where the subject is NOW - the filled partner of the stroked start ring (r 4 + a 1.5 stroke = 9.5 px
        across). It lives in THIS layer, not in the SVG overlay, because the gizmo's centre circle sits on the same point and
        the overlay draws under the gizmo; pointer-events none, so the centre circle under it still takes its press. */
@@ -7265,6 +7290,15 @@
           <line stroke-linejoin="round" x1="3" y1="13.5" x2="17" y2="13.5" />
         </svg>
       </button>
+      <!-- SNAPPING (v20261129d, PLAN-snapping-panel-261129 S2): the owner's magnet, in the house form -->
+      <button class="left-tab" data-panel="snapSettings" title="Snapping">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17,17h-4.67v-7c0-1.29-1.04-2.33-2.33-2.33s-2.33,1.04-2.33,2.33v7H3v-7c0-3.86,3.14-7,7-7s7,3.14,7,7V17Z" />
+          <line x1="3" y1="14" x2="7.67" y2="14" />
+          <line x1="12.33" y1="14" x2="17" y2="14" />
+          <line data-snap-slash stroke-width="1.13" x1="2" y1="18" x2="17" y2="3" />
+        </svg>
+      </button>
       <button class="left-tab" data-panel="appSettings" title="Settings">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
           <line x1="10" y1="11.5" x2="10" y2="16" />
@@ -8117,6 +8151,66 @@
         </div>
       </div>
     </div>
+    <!-- SNAPPING (v20261129d, PLAN-snapping-panel-261129 S2): ONE place for snapping. Every row writes through Snap.set (grep "const Snap");
+         Grid is the active workplane's own Snap to Grid (stored with the workplane, in the scene) - the Workplane tab's row is its mirror.
+         The targets are what the V / A drags, the gizmo's axis drags, the Pen, the creation tools and (since v20261129f, its own row
+         removed) the Pivot tool's handles snap to. Edges (v20261129f) is the nearest point along a segment; a point target in reach wins. -->
+    <div id="snapSettings" class="ui-panel">
+      <div class="ui-header">Snapping<svg class="panel-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17,17h-4.67v-7c0-1.29-1.04-2.33-2.33-2.33s-2.33,1.04-2.33,2.33v7H3v-7c0-3.86,3.14-7,7-7s7,3.14,7,7V17Z" />
+          <line x1="3" y1="14" x2="7.67" y2="14" />
+          <line x1="12.33" y1="14" x2="17" y2="14" />
+        </svg></div>
+      <div class="collapsible-body" id="cb-snap-settings">
+        <div class="tool-panel-label">Snapping</div>
+        <div class="prop-row prop-inline">
+          <label for="snapMasterCb" class="ui-checkbox-label" title="Snapping on or off for every tool at once (;). The rows below keep their ticks while it is off. Hold Cmd / Ctrl during a drag to flip it for that drag.">Snapping</label>
+          <input type="checkbox" id="snapMasterCb" class="ui-checkbox" checked />
+        </div>
+        <!-- (v20261129g, owner: "since it is growing ... a 2 column layout") the targets in TWO columns, row by row: Grid | Points (Anchors until v20261129j),
+             Object Origins | Bounding Box, Edges | Edge Midpoints, Intersections (v20261129h). The master stays a full row above (no second label: a left panel has
+             one title, .tool-panel-label); .snap-cols is a CSS grid. -->
+        <div class="snap-cols">
+          <div class="prop-row prop-inline">
+            <label for="snapGridCb" class="ui-checkbox-label" title="Snap drawing and dragging to the active workplane's grid. Each workplane keeps its own (it is saved in the scene); the Workplane tab shows the same tick.">Grid</label>
+            <input type="checkbox" id="snapGridCb" class="ui-checkbox" />
+          </div>
+          <div class="prop-row prop-inline">
+            <label for="snapAnchorsCb" class="ui-checkbox-label" title="Snap to the points (the anchors) of every path - and, with Generated Geometry, the corners a modifier makes">Points</label>
+            <input type="checkbox" id="snapAnchorsCb" class="ui-checkbox" />
+          </div>
+          <div class="prop-row prop-inline">
+            <label for="snapOriginsCb" class="ui-checkbox-label" title="Snap to the origin of every object and group">Object Origins</label>
+            <input type="checkbox" id="snapOriginsCb" class="ui-checkbox" />
+          </div>
+          <div class="prop-row prop-inline">
+            <label for="snapBBoxCb" class="ui-checkbox-label" title="Snap to the corners and the centre of every path's own bounding box">Bounding Box</label>
+            <input type="checkbox" id="snapBBoxCb" class="ui-checkbox" />
+          </div>
+          <div class="prop-row prop-inline">
+            <label for="snapOnEdgesCb" class="ui-checkbox-label" title="Snap to the nearest point anywhere along a segment, straight or curved. A point target in reach wins over it.">Edges</label>
+            <input type="checkbox" id="snapOnEdgesCb" class="ui-checkbox" />
+          </div>
+          <div class="prop-row prop-inline">
+            <label for="snapEdgesCb" class="ui-checkbox-label" title="Snap to the middle of every segment">Edge Midpoints</label>
+            <input type="checkbox" id="snapEdgesCb" class="ui-checkbox" />
+          </div>
+          <div class="prop-row prop-inline">
+            <label for="snapInterCb" class="ui-checkbox-label" title="Snap to where two segments cross on screen. Where they only appear to cross (one is behind the other), the point on the nearer one.">Intersections</label>
+            <input type="checkbox" id="snapInterCb" class="ui-checkbox" />
+          </div>
+        </div>
+        <div class="prop-row prop-inline snap-guides-row">
+          <label for="snapGenCb" class="ui-checkbox-label" title="Snap to what a modifier builds as well as to the path you drew: an extrusion's caps and side edges, a revolve's or sweep's end profiles and the ring each point traces. Applies to the ticked targets.">Generated Geometry</label>
+          <input type="checkbox" id="snapGenCb" class="ui-checkbox" checked />
+        </div>
+        <div class="prop-row prop-inline snap-guides-row">
+          <label for="snapGuidesCb" class="ui-checkbox-label" title="Smart Guides: while you drag or draw, line up with the ticked targets of other objects along the workplane's two axes - the point takes their x or y, and both where two guides meet. Off while Grid is on.">Smart Guides</label>
+          <input type="checkbox" id="snapGuidesCb" class="ui-checkbox" />
+        </div>
+      </div>
+    </div>
     <!-- App Settings -->
     <div id="appSettings" class="ui-panel">
       <div class="ui-header">Settings<svg class="panel-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor"
@@ -8415,19 +8509,6 @@
             <div class="prop-row prop-inline">
               <label for="restrictToWorkplaneCb" class="ui-checkbox-label">Restrict to Workplane</label>
               <input type="checkbox" id="restrictToWorkplaneCb" class="ui-checkbox" />
-            </div>
-
-            <div class="prop-row prop-inline">
-              <label for="snapToPointCb" class="ui-checkbox-label">Snap to Point</label>
-              <input type="checkbox" id="snapToPointCb" class="ui-checkbox" />
-            </div>
-            <div id="snapToPointOptions" class="prop-row" style="display: none; padding-left: 12px; gap: 8px;">
-              <label class="ui-checkbox-label" style="font-size:10px;"><input type="checkbox" id="snapTargetPointsCb"
-                  class="ui-checkbox" checked /> Points</label>
-              <label class="ui-checkbox-label" style="font-size:10px;"><input type="checkbox" id="snapTargetEdgesCb"
-                  class="ui-checkbox" /> Edges</label>
-              <label class="ui-checkbox-label" style="font-size:10px;"><input type="checkbox" id="snapTargetBBoxCb"
-                  class="ui-checkbox" /> BBox</label>
             </div>
 
             <div class="prop-row prop-inline">
@@ -8743,11 +8824,6 @@
               </div>
             </div>
 
-            <div class="prop-row prop-inline">
-              <label for="pivotSnapToPointCb" class="ui-checkbox-label">Snap to Point</label>
-              <input type="checkbox" id="pivotSnapToPointCb" class="ui-checkbox" />
-            </div>
-
             <div class="prop-row prop-row-plain prop-row-tight">
               <button id="pivotToCenterBtn" title="Put the pivot at the centre of the object - the object does not move" class="ui-btn">Center Pivot</button>
               <button id="pivotResetBtn" title="Put the pivot back at the object origin - the object does not move" class="ui-btn">Reset Pivot</button>
@@ -8832,18 +8908,6 @@
               <div class="xyz-inputs">
                 <input type="number" id="penOffsetZ" value="0" step="0.1" />
               </div>
-            </div>
-            <div class="prop-row prop-inline">
-              <label for="penSnapToPointCb" class="ui-checkbox-label">Snap to Point</label>
-              <input type="checkbox" id="penSnapToPointCb" class="ui-checkbox" />
-            </div>
-            <div id="penSnapToPointOptions" class="prop-row" style="display: none; padding-left: 12px; gap: 8px;">
-              <label class="ui-checkbox-label" style="font-size:10px;"><input type="checkbox" id="penSnapTargetPointsCb"
-                  class="ui-checkbox" checked /> Points</label>
-              <label class="ui-checkbox-label" style="font-size:10px;"><input type="checkbox" id="penSnapTargetEdgesCb"
-                  class="ui-checkbox" /> Edges</label>
-              <label class="ui-checkbox-label" style="font-size:10px;"><input type="checkbox" id="penSnapTargetBBoxCb"
-                  class="ui-checkbox" /> BBox</label>
             </div>
             <div class="prop-row prop-inline">
               <label for="penMoveCoincidentCb" class="ui-checkbox-label">Move Coincident Points</label>
@@ -13871,12 +13935,7 @@
       }
     });
 
-    document.getElementById('snapToGridCheckbox').addEventListener('change', (e) => {
-      pushUndoState();
-      activeWorkplane.snapToGrid = e.target.checked;
-      requestRender();
-      pushUndoState('Toggle snap to grid');
-    });
+    document.getElementById('snapToGridCheckbox').addEventListener('change', (e) => Snap.set('grid', e.target.checked));   // SNAPPING (v20261129c): through the one writer
 
     // QUICK-STYLE BAR MIRROR of the workplane select (v20260909h). One handler, on
     // the panel select; the bar forwards. syncQsWorkplane() copies value + disabled
@@ -14101,8 +14160,7 @@
         'workplaneSelect',
         'custom-offset-z-field',
         'gridSizeInput',
-        'snapToGridCheckbox',
-      ];
+      ];   // (v20261129f, owner) Snap to Grid left out: the lock holds the plane, not whether a gesture snaps to it
       wpInputsToLock.forEach(id => {
         const el = document.getElementById(id);
         if (el) el.disabled = wp.lock || false;
@@ -14110,6 +14168,7 @@
       syncWorkplaneVerbButtons();
       syncQsWorkplane();
       _syncWpOffsetUI();   // v20261129a: the top bar's Offset follows the lock (and the value)
+      Snap.syncControls();   // v20261129d: the Snapping panel's Grid row follows the lock (and the value)
     };
 
 
@@ -14456,75 +14515,105 @@
       });
     }
 
-    // --- Snap to Point ---
-    let snapToPoint = false;
-    let snapToPointTargets = { points: true, edges: false, bbox: false };
+    // --- SNAPPING (v20261129c, PLAN-snapping-panel-261129 S1) ---
+    // ONE READER, ONE WRITER. Every snap flag a gesture reads is read here - Snap.grid() (the active workplane's Snap to Grid),
+    // Snap.points() (Snap to Point: V / A, the gizmo's axis drags, the Pen, the creation tools through _creationSnap, the Pivot tool's
+    // handles - their own flag Snap.pivot() until v20261129f) and Snap.target(k) (what collectSnapTargets collects) - and written through Snap.set only,
+    // which syncs every control that shows a flag, clears _snapTargetCache and saves the tool preferences. Before this, about 35
+    // gesture sites read activeWorkplane.snapToGrid by hand and two drawers mirrored Snap to Point into each other; a master could
+    // not gate them. Snap.on() is the master: with it on (the boot state) every reader answers what the old flag answered.
+    // Storage is unchanged: Snap to Grid stays a field of each Workplane (in the scene file, undoable - its write keeps the old
+    // two pushUndoState calls); the point flags are tool preferences (TOOL_PREFS). The old Points target is two flags, anchors and
+    // origins. Since v20261129d (S2) the Snapping tab is the one place the flags are shown; the drawers' Snap to Point rows are gone.
     let _snapTargetCache = null; // Cached snap targets for current drag session
     let _snapIndicatorTarget = null; // For visual snap feedback
     const SNAP_TO_POINT_RADIUS = 15; // Screen-space pixels
-
-    const snapToPointCb = document.getElementById('snapToPointCb');
-    const snapToPointOptions = document.getElementById('snapToPointOptions');
-    // Helper to sync all snap-target sub-checkboxes across both panels
-    const syncSnapTargetCheckboxes = () => {
-      const ids = [
-        ['snapTargetPointsCb', 'penSnapTargetPointsCb', 'points'],
-        ['snapTargetEdgesCb', 'penSnapTargetEdgesCb', 'edges'],
-        ['snapTargetBBoxCb', 'penSnapTargetBBoxCb', 'bbox']
-      ];
-      ids.forEach(([aId, penId, key]) => {
-        const aEl = document.getElementById(aId);
-        const penEl = document.getElementById(penId);
-        if (aEl) aEl.checked = snapToPointTargets[key];
-        if (penEl) penEl.checked = snapToPointTargets[key];
-      });
-    };
-    const penSnapToPointOptions = document.getElementById('penSnapToPointOptions');
-    // Sync visibility of snap-target options on both panels
-    const syncSnapOptionsVisibility = () => {
-      if (snapToPointOptions) snapToPointOptions.style.display = snapToPoint ? 'flex' : 'none';
-      if (penSnapToPointOptions) penSnapToPointOptions.style.display = snapToPoint ? 'flex' : 'none';
-    };
-    if (snapToPointCb) {
-      snapToPointCb.addEventListener('change', (e) => {
-        snapToPoint = e.target.checked;
-        syncSnapOptionsVisibility();
-        // Sync pen tool checkbox
-        const penCb = document.getElementById('penSnapToPointCb');
-        if (penCb && penCb.checked !== snapToPoint) penCb.checked = snapToPoint;
-      });
+    const Snap = (() => {
+      // (v20261129d, S2) THE PANEL'S ROWS: master, the four targets, pivot. The old Snap to Point tick is gone - point snapping is ON when
+      // a target is ticked - so the boot state is no target ticked (the old default: Snap to Point off). Grid is not here: it is the
+      // ACTIVE workplane's own field. migratePrefs turns a record of the old keys into the new ones (see TOOL_PREFS).
+      // (v20261129f) onEdges: the nearest point ALONG a segment (edges = its midpoint, the old key). The Pivot Tool row is gone: the Pivot
+      // tool's handles snap to the ticked targets like every other gesture (its stored pivotSnapToPoint is read no more).
+      const st = { master: true, anchors: false, origins: false, edges: false, onEdges: false, bbox: false, inter: false, guides: false, gen: true };   // gen (v20261129j): Generated Geometry - ON at boot (a box's back corner is a corner)   // inter (v20261129h): Intersections; guides (v20261129i): Smart Guides
+      let suspended = false, pressMod = false;   // suspended = the held Cmd / Ctrl FLIPS the master for this gesture (v20261129f; it only suspended until then)
+      const on = () => st.master !== suspended;
+      const PANEL = { master: 'snapMasterCb', anchors: 'snapAnchorsCb', origins: 'snapOriginsCb', edges: 'snapEdgesCb', onEdges: 'snapOnEdgesCb', bbox: 'snapBBoxCb', inter: 'snapInterCb', guides: 'snapGuidesCb', gen: 'snapGenCb' };
+      const _cb = (id, v) => { const el = document.getElementById(id); if (el && el.checked !== !!v) el.checked = !!v; };
+      const _wp = () => { try { return activeWorkplane; } catch (e) { return null; } };   // a lexical let further down: read at call time
+      const syncControls = () => {
+        for (const k of Object.keys(PANEL)) _cb(PANEL[k], st[k]);
+        const tab = document.querySelector('.left-tab[data-panel="snapSettings"]');   // (S3) the master's state on the tab: struck through while off
+        if (tab) { tab.classList.toggle('snap-off', !st.master); tab.title = st.master ? 'Snapping' : 'Snapping (off)'; }
+        const wp = _wp();
+        if (wp) { _cb('snapToGridCheckbox', wp.snapToGrid); _cb('snapGridCb', wp.snapToGrid); }
+      };
+      // set(key, value) or set({key: value, ...}). 'grid' writes the ACTIVE workplane - a locked one too (v20261129f, owner: the lock holds
+      // the plane where it is; whether a gesture snaps to its grid is not the plane's place, so the tick stays live).
+      const set = (key, value) => {
+        const upd = (key && typeof key === 'object') ? key : { [key]: value };
+        let pref = false;
+        for (const k of Object.keys(upd)) {
+          const v = !!upd[k];
+          if (k === 'grid') {
+            const wp = _wp(); if (!wp || !!wp.snapToGrid === v) continue;
+            pushUndoState();
+            wp.snapToGrid = v;
+            requestRender();
+            pushUndoState('Toggle snap to grid');
+            continue;
+          }
+          if (!(k in st) || st[k] === v) continue;
+          st[k] = v; pref = true;
+        }
+        _snapTargetCache = null; _snapIndicatorTarget = null;
+        syncControls();
+        if (pref) { _saveToolPrefs(); requestRender(); }
+      };
+      // A STORED RECORD OF THE OLD KEYS (before v20261129d: snapToPoint + snapTargetPoints / Edges / BBox) -> the new ones, for a record that has
+      // none of them. The old Snap to Point was the master of its targets: off = nothing snapped, whatever the targets said, so a target is on
+      // only where BOTH were (Points -> Anchors and Object Origins). An absent master stays absent = on (the boot state). pivotSnapToPoint is
+      // read no more (v20261129f).
+      const migratePrefs = (rec) => {
+        if (!rec || typeof rec !== 'object') return rec;
+        const out = Object.assign({}, rec);
+        if (!['snapToPoint', 'snapTargetPoints', 'snapTargetEdges', 'snapTargetBBox'].some(k => k in rec)) return out;
+        const pt = rec.snapToPoint === true;
+        const legacy = { snapAnchors: pt && rec.snapTargetPoints !== false, snapOrigins: pt && rec.snapTargetPoints !== false, snapEdges: pt && rec.snapTargetEdges === true, snapBBox: pt && rec.snapTargetBBox === true };
+        for (const k of Object.keys(legacy)) if (!(k in rec)) out[k] = legacy[k];
+        return out;
+      };
+      // HOLD TO FLIP (v20261129e, S3; a flip since v20261129f): Cmd (Ctrl off a Mac - the app's one modifier for the two) held during a canvas
+      // gesture turns snapping OFF for it while the master is on, and ON while the master is off; let go and the master's state is back. Read from the mouse events on the canvas (svg capture listeners: down and move before the
+      // tools, up after them) - DragRelay's synthetic moves under the pointer lock carry the modifiers. A Cmd ALREADY held at a press of the
+      // Select / Direct Select tool is that press's own (the deep select of a child, _isDeepSelectClick) and does not suspend until it is let go
+      // and pressed again: a Cmd-press drag snaps as it always did. The audit (changelog v20261129e): Shift (axis locks, 45 / 15 degree steps),
+      // Option (camera orbit, from-centre, the Pen's handles), Space, Z / X / Y / D are held DURING drags; Cmd / Ctrl are read at a press only.
+      const hold = (e, phase) => {
+        const mod = !!(e && (e.metaKey || e.ctrlKey));
+        if (phase === 'down') { let t = null; try { t = currentTool; } catch (err) { } pressMod = mod && (t === 'select' || t === 'directSelect'); }
+        else if (!mod) pressMod = false;
+        const was = suspended;
+        suspended = phase === 'up' ? false : (mod && !pressMod);
+        if (phase === 'up') pressMod = false;
+        if (was !== suspended) { _snapIndicatorTarget = null; requestRender(); }
+      };
+      return {
+        on,
+        hold,
+        grid: () => { const wp = _wp(); return on() && !!(wp && wp.snapToGrid); },
+        points: () => on() && (st.anchors || st.origins || st.edges || st.onEdges || st.bbox || st.inter),
+        guides: () => on() && st.guides && !(_wp() && _wp().snapToGrid),   // (v20261129i) Smart Guides - not while Grid is on (plan decision 4)
+        target: (k) => !!st[k],
+        get: (k) => k === 'grid' ? !!(_wp() && _wp().snapToGrid) : !!st[k],
+        set, syncControls, migratePrefs,
+        suspended: () => suspended,
+      };
+    })();
+    // The Snapping panel's rows write through Snap.set (TOOL_PREFS dispatches their change events at load); the Workplane tab's Snap to Grid
+    // row has its own listener (grep snapToGridCheckbox) - the same writer
+    for (const [id, k] of [['snapMasterCb', 'master'], ['snapGridCb', 'grid'], ['snapAnchorsCb', 'anchors'], ['snapOriginsCb', 'origins'], ['snapEdgesCb', 'edges'], ['snapOnEdgesCb', 'onEdges'], ['snapBBoxCb', 'bbox'], ['snapInterCb', 'inter'], ['snapGuidesCb', 'guides'], ['snapGenCb', 'gen']]) {
+      const el = document.getElementById(id); if (el) el.addEventListener('change', (e) => Snap.set(k, e.target.checked));
     }
-    // Pen tool snap-to-point checkbox — syncs with main snapToPointCb
-    const penSnapToPointCb = document.getElementById('penSnapToPointCb');
-    if (penSnapToPointCb) {
-      penSnapToPointCb.addEventListener('change', (e) => {
-        snapToPoint = e.target.checked;
-        // Sync A tool checkbox and options
-        if (snapToPointCb) snapToPointCb.checked = snapToPoint;
-        syncSnapOptionsVisibility();
-      });
-    }
-    // Snap target sub-checkboxes — A tool panel
-    const snapTargetPointsCb = document.getElementById('snapTargetPointsCb');
-    const snapTargetEdgesCb = document.getElementById('snapTargetEdgesCb');
-    const snapTargetBBoxCb = document.getElementById('snapTargetBBoxCb');
-    // Snap target sub-checkboxes — Pen tool panel
-    const penSnapTargetPointsCb = document.getElementById('penSnapTargetPointsCb');
-    const penSnapTargetEdgesCb = document.getElementById('penSnapTargetEdgesCb');
-    const penSnapTargetBBoxCb = document.getElementById('penSnapTargetBBoxCb');
-    // Wire up change handlers for both panels
-    const wireSnapTargetCb = (key, ...elements) => {
-      elements.forEach(el => {
-        if (el) el.addEventListener('change', (e) => {
-          snapToPointTargets[key] = e.target.checked;
-          _snapTargetCache = null;
-          syncSnapTargetCheckboxes();
-        });
-      });
-    };
-    wireSnapTargetCb('points', snapTargetPointsCb, penSnapTargetPointsCb);
-    wireSnapTargetCb('edges', snapTargetEdgesCb, penSnapTargetEdgesCb);
-    wireSnapTargetCb('bbox', snapTargetBBoxCb, penSnapTargetBBoxCb);
 
     // --- Move Coincident Points ---
     let moveCoincidentPoints = true;
@@ -14619,8 +14708,161 @@
      * Collect all world-space snap target points from scene objects,
      * excluding any objects in the `excludeSet`.
      */
+    // WHAT A TARGET IS (v20261129h): a kind rides on the point array (anchor, origin, midpoint, box, edge, intersect, apparent) - read by
+    // the label beside the ring (_drawSnapLabel); trySnapToPoint hands back a COPY, so the moved geometry never carries it.
+    const _snapKind = (p, k) => { if (p) p.kind = k; return p; };
+    // INTERSECTIONS (v20261129h, PLAN-smart-guides-intersections-261129 S2). Where two of the targets' segments cross ON SCREEN, once a gesture
+    // (the list is built with the gesture's targets; the camera is the active one). Every segment becomes screen chords (a line one, a cubic
+    // 24), binned in a 32 px grid; chords of two different segments that share a cell are crossed; a hit is refined by Newton on the two
+    // segments' own parameters (the screen gap of W_A(u) and W_B(v), a numeric Jacobian) - the crossing of the CURVES, not of chords - and
+    // kept only strictly inside both (an end is an anchor: Anchors owns it). The two 3D points: the same point (within 1e-6 of the larger
+    // coordinate) = 'intersect'; skew = 'apparent', the point on the segment NEARER THE EYE (the one drawn on top). Deduped at 1e-6.
+    // Budget: the build runs at the gesture's first snap; capped at SNAP_INTER_CHORDS chords (the nearest segments are not chosen - a cap
+    // drops the tail of the scene's order; the gate's timing row measures where the cost is).
+    const SNAP_INTER_CHORDS = 60000, SNAP_INTER_N = 24;
+    const _snapIntersections = (edges) => {
+      const cam = activeCamera, M = matrixMultiply(cam.createProjectionMatrix(), cam.createViewMatrix());
+      const W = (e, u) => e.a ? vectorLerp(e.a, e.b, u) : (e.f ? e.f(u) : _snapBez(e.c, u));   // (v20261129k) e.f: a generated curve's own map
+      const S = (e, u) => _snapScr(W(e, u), M);
+      const cell = 32 / getViewScale(), bins = new Map(), chords = [];
+      for (let i = 0; i < edges.length && chords.length < SNAP_INTER_CHORDS; i++) {
+        const e = edges[i], n = e.a ? 1 : (e.n || SNAP_INTER_N); let prev = S(e, 0);
+        for (let k = 1; k <= n; k++) {
+          const cur = S(e, k / n);
+          if (prev && cur && prev[2] > 0 && cur[2] > 0) {
+            const ch = { i, k, a: prev, b: cur, u0: (k - 1) / n, u1: k / n }, id = chords.length; chords.push(ch);
+            const x0 = Math.floor(Math.min(prev[0], cur[0]) / cell), x1 = Math.floor(Math.max(prev[0], cur[0]) / cell), y0 = Math.floor(Math.min(prev[1], cur[1]) / cell), y1 = Math.floor(Math.max(prev[1], cur[1]) / cell);
+            if ((x1 - x0 + 1) * (y1 - y0 + 1) > 4096) continue;   // a chord across the whole frame (a point far in front): not binned
+            for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { const key = x + ',' + y; let b = bins.get(key); if (!b) bins.set(key, b = []); b.push(id); }
+          }
+          prev = cur;
+        }
+      }
+      const cross = (p, q, r, t) => {   // chords p-q and r-t: [s, u] params, or null
+        const d1x = q[0] - p[0], d1y = q[1] - p[1], d2x = t[0] - r[0], d2y = t[1] - r[1], den = d1x * d2y - d1y * d2x;
+        if (Math.abs(den) < 1e-12) return null;
+        const ex = r[0] - p[0], ey = r[1] - p[1], s = (ex * d2y - ey * d2x) / den, u = (ex * d1y - ey * d1x) / den;
+        return (s >= -1e-9 && s <= 1 + 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) ? [s, u] : null;
+      };
+      const out = [], seen = new Set(), bySeg = new Map(), fwd = cam.paperFwd();   // the paper's forward (CLAUDE.md: a screen-frame direction is never position - target by hand)
+      const depth = (P) => vectorDot(vectorSubtract(P, cam.position), fwd);
+      for (const ids of bins.values()) {
+        for (let x = 0; x < ids.length; x++) for (let y = x + 1; y < ids.length; y++) {
+          const A = chords[ids[x]], B = chords[ids[y]];
+          if (A.i === B.i) continue;
+          const h = cross(A.a, A.b, B.a, B.b); if (!h) continue;   // the cheap test first: most pairs in a cell do not cross
+          const key = ids[x] < ids[y] ? ids[x] * 1e6 + ids[y] : ids[y] * 1e6 + ids[x];   // the chord pair, numeric (a pair shares several cells)
+          if (seen.has(key)) continue; seen.add(key);
+          const eA = edges[A.i], eB = edges[B.i];
+          // start: the screen parameters on the chords, a line's taken to its own parameter through the two w's
+          const lin = (s, w0, w1) => { const d = s * w0 + (1 - s) * w1; return Math.abs(d) > 1e-12 ? s * w0 / d : s; };
+          let u = eA.a ? lin(h[0], A.a[2], A.b[2]) : A.u0 + h[0] * (A.u1 - A.u0);
+          let v = eB.a ? lin(h[1], B.a[2], B.b[2]) : B.u0 + h[1] * (B.u1 - B.u0);
+          let ok = false;
+          for (let it = 0; it < 12; it++) {
+            const pa = S(eA, u), pb = S(eB, v); if (!pa || !pb) break;
+            const fx = pa[0] - pb[0], fy = pa[1] - pb[1];
+            if (Math.hypot(fx, fy) < 1e-9) { ok = true; break; }
+            const hd = 1e-7, pau = S(eA, u + hd), pbv = S(eB, v + hd); if (!pau || !pbv) break;
+            const a11 = (pau[0] - pa[0]) / hd, a21 = (pau[1] - pa[1]) / hd, a12 = -(pbv[0] - pb[0]) / hd, a22 = -(pbv[1] - pb[1]) / hd, det = a11 * a22 - a12 * a21;
+            if (Math.abs(det) < 1e-18) break;
+            u -= (fx * a22 - fy * a12) / det; v -= (a11 * fy - a21 * fx) / det;
+            if (!(u > -0.5 && u < 1.5 && v > -0.5 && v < 1.5)) break;
+          }
+          if (!ok) { const pa = S(eA, u), pb = S(eB, v); ok = !!(pa && pb && Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < 1e-6); }
+          if (!ok || u <= 1e-6 || u >= 1 - 1e-6 || v <= 1e-6 || v >= 1 - 1e-6) continue;   // an end is an anchor (Anchors owns it)
+          const PA = W(eA, u), PB = W(eB, v), sc = Math.max(1, ...PA.map(Math.abs), ...PB.map(Math.abs));
+          const real = Math.hypot(...vectorSubtract(PA, PB)) <= 1e-6 * sc;
+          const P = real ? PA : (depth(PA) <= depth(PB) ? PA : PB);
+          // dedupe within the SEGMENT pair (two chords meeting at a sample find the same crossing); never a scan of every crossing found
+          const sk = A.i < B.i ? A.i * 1e6 + B.i : B.i * 1e6 + A.i; let list = bySeg.get(sk); if (!list) bySeg.set(sk, list = []);
+          if (list.some(q => Math.hypot(q[0] - P[0], q[1] - P[1], q[2] - P[2]) <= 1e-6 * sc)) continue;
+          list.push(P);
+          out.push(_snapKind([...P], real ? 'intersect' : 'apparent'));
+        }
+      }
+      return out;
+    };
+    // GENERATED GEOMETRY (v20261129j, owner: "edges work but not snap on generated edges such as edge created by extrude"). Every target used
+    // to be a path's OWN geometry - an extrusion's back cap and its side edges were drawn and could not be caught. This adds what a modifier
+    // builds, from the draw's own construction so a snap lands on what is drawn:
+    //   EXTRUDE: _extrudeFrontBack(es) - the Clean draw's rail START / END matrices (depth, vector, symmetric, the taper). The caps are the
+    //   profile's segments through them (an affine map keeps a cubic a cubic: exact); the side edges are straight lines from each anchor's
+    //   start copy to its end copy (a taper interpolates linearly - still a line). The start cap is skipped when it IS the profile (an
+    //   untapered one-sided extrusion: tFront = identity - its points are the path's own, already targets).
+    //   Corners (Points ticked): the caps' anchors (the segments' END POINTS - never a curve's handles), kind 'corner'. Edges (Edges or
+    //   Intersections ticked) go into the edge list. Generated Geometry adds to the ticked targets; it is never a target of its own.
+    //   Midpoints (Edge Midpoints ticked): of the cap segments and the side edges.
+    // Not generated: an object drawn in Line render mode (it draws its coil, not these edges); a dragged vertex's own (its copies move with it).
+    const _snapGenerated = (obj, W, targets, edges, excludeVertices) => {
+      if (_lightDrawnAsLine(obj)) return;
+      const segs = obj.getSegments(); if (!segs || !segs.length) return;
+      const own = excludeVertices.filter(ev => ev.object === obj).map(ev => obj.localVertices[ev.vertexIndex]).filter(Boolean);
+      const touches = (p) => own.some(q => Math.abs(p[0] - q[0]) < 1e-9 && Math.abs(p[1] - q[1]) < 1e-9 && Math.abs(p[2] - q[2]) < 1e-9);
+      const rs = obj.revolveSettings, sw = obj.sweepSettings;
+      if ((rs && rs.enabled) || (sw && sw.enabled)) return _snapGeneratedRail(obj, segs, targets, edges, touches);   // the lights' order: a revolve / sweep before an extrusion
+      const es = obj._effExtrude || obj.extrudeSettings;
+      if (!(es && es.enabled && (es.depth || 0) !== 0)) return;
+      const fb = _extrudeFrontBack(es), MF = matrixMultiply(W, fb.tFront), MB = matrixMultiply(W, fb.tBack);
+      const isId = (m) => m.every((r, i) => r.every((x, j) => Math.abs(x - (i === j ? 1 : 0)) < 1e-12));
+      const mats = isId(fb.tFront) ? [MB] : [MF, MB];
+      const mids = Snap.target('edges'), mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+      const anchors = [], seen = new Set(), addA = (p) => { const k = p.map(x => +x.toFixed(9)).join(','); if (!seen.has(k)) { seen.add(k); anchors.push(p); } };
+      for (const seg of segs) {
+        const cub = seg.type === 'C' && seg.p0 && seg.p1 && seg.p2 && seg.p3, a = cub ? seg.p0 : seg.pStart, b = cub ? seg.p3 : seg.pEnd;
+        if (!a || !b) continue;
+        addA(a); addA(b);
+        if (touches(a) || touches(b)) continue;
+        for (const M of mats) {
+          if (cub) {
+            const c = [seg.p0, seg.p1, seg.p2, seg.p3].map(q => pointApplyMatrix(q, M));
+            if (edges) edges.push({ c });
+            if (mids) targets.push(_snapKind(_snapBez(c, 0.5), 'midpoint'));
+          } else {
+            const A = pointApplyMatrix(a, M), B = pointApplyMatrix(b, M);
+            if (edges) edges.push({ a: A, b: B });
+            if (mids) targets.push(_snapKind(mid(A, B), 'midpoint'));
+          }
+        }
+      }
+      for (const p of anchors) {
+        const A = pointApplyMatrix(p, MF), B = pointApplyMatrix(p, MB);
+        if (Snap.target('anchors')) for (const M of mats) targets.push(_snapKind(pointApplyMatrix(p, M), 'corner'));   // corners follow the Points tick
+        if (touches(p)) continue;
+        if (edges) edges.push({ a: A, b: B });
+        if (mids) targets.push(_snapKind(mid(A, B), 'midpoint'));
+      }
+    };
+    // REVOLVE / SWEEP (v20261129k): the rail the lights already rebuild (_lightRailOf: the revolve's circular rail through the revolve's own world,
+    // or the sweep's rail path's frames) and their point map (_lightSweepPt: a profile point in one frame). At ONE frame the map is affine, so
+    // the END profiles (a revolve under 360 degrees, a sweep) are the profile's segments mapped exactly - a cubic stays a cubic. Each anchor's
+    // RING (its path along the rail: a circle round the axis, a curve along the sweep) is a { f, n } edge - the map at the rail's interpolated
+    // frame (generateCircularRail lays 512+ frames: within R x 1e-5 of the circle), found among n chords and refined ON it. Corners: the
+    // anchors at the two ends (none on a closed revolve - the seam is not drawn). Midpoints: the end profiles' segments only (a ring's middle
+    // means nothing).
+    const _snapGeneratedRail = (obj, segs, targets, edges, touches) => {
+      const R = _lightRailOf(obj); if (!R || !R.frames || R.frames.length < 2) return;
+      const F = R.frames, ends = R.closedRail ? [] : [F[0], F[F.length - 1]], mids = Snap.target('edges');
+      const at = (fr, p) => _lightSweepPt(fr, p, R), mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+      const anchors = [], seen = new Set(), addA = (p) => { const k = p.map(x => +(x || 0).toFixed(9)).join(','); if (!seen.has(k)) { seen.add(k); anchors.push(p); } };
+      for (const seg of segs) {
+        const cub = seg.type === 'C' && seg.p0 && seg.p1 && seg.p2 && seg.p3, a = cub ? seg.p0 : seg.pStart, b = cub ? seg.p3 : seg.pEnd;
+        if (!a || !b) continue;
+        addA(a); addA(b);
+        if (touches(a) || touches(b)) continue;
+        for (const fr of ends) {
+          if (cub) { const c = [seg.p0, seg.p1, seg.p2, seg.p3].map(q => at(fr, q)); if (edges) edges.push({ c }); if (mids) targets.push(_snapKind(_snapBez(c, 0.5), 'midpoint')); }
+          else { const A = at(fr, a), B = at(fr, b); if (edges) edges.push({ a: A, b: B }); if (mids) targets.push(_snapKind(mid(A, B), 'midpoint')); }
+        }
+      }
+      for (const p of anchors) {
+        if (Snap.target('anchors')) for (const fr of ends) targets.push(_snapKind(at(fr, p), 'corner'));
+        if (edges && !touches(p)) edges.push({ f: (u) => at(SurfaceMapper.getFrameAtU(F, Math.min(1, Math.max(0, u))), p), n: 48 });
+      }
+    };
     const collectSnapTargets = (excludeObjects, excludeVertices) => {
       const targets = [];
+      const edges = [];   // EDGES (v20261129f): the segments in WORLD space - { a, b } a line, { c: [p0..p3] } a cubic - read by trySnapToPoint after the points
       const collect = (obj) => {
         if (!obj.visible) return;
         if (excludeObjects.has(obj)) return;
@@ -14632,18 +14874,18 @@
         if (!obj.isGroup && obj.localVertices && obj.getWorldMatrix) {
           const worldMatrix = obj.getWorldMatrix();
 
-          // Points: object origin + all vertices
-          if (snapToPointTargets.points) {
-            targets.push(_worldPositionOf(obj));   // v20260908e class (v20261030c): a nested child's origin in WORLD space
+          // Points: object origin + all vertices (SNAPPING v20261129c: two flags, origins and anchors - the old order kept)
+          if (Snap.target('origins')) targets.push(_snapKind(_worldPositionOf(obj), 'origin'));   // v20260908e class (v20261030c): a nested child's origin in WORLD space
+          if (Snap.target('anchors')) {
             obj.localVertices.forEach((lv, i) => {
               // Skip specifically excluded vertices (dragged vertices in A tool)
               if (excludeVertices.some(ev => ev.object === obj && ev.vertexIndex === i)) return;
-              targets.push(pointApplyMatrix(lv, worldMatrix));
+              targets.push(_snapKind(pointApplyMatrix(lv, worldMatrix), 'anchor'));
             });
           }
 
           // Edges: midpoints of each edge segment
-          if (snapToPointTargets.edges) {
+          if (Snap.target('edges')) {
             const segments = obj.getSegments();
             segments.forEach(seg => {
               if (seg.type === 'C' && seg.p0 && seg.p3) {
@@ -14655,17 +14897,37 @@
                   mt * mt * mt * seg.p0[1] + 3 * mt * mt * t * seg.p1[1] + 3 * mt * t * t * seg.p2[1] + t * t * t * seg.p3[1],
                   mt * mt * mt * seg.p0[2] + 3 * mt * mt * t * seg.p1[2] + 3 * mt * t * t * seg.p2[2] + t * t * t * seg.p3[2]
                 ];
-                targets.push(pointApplyMatrix(mid, worldMatrix));
+                targets.push(_snapKind(pointApplyMatrix(mid, worldMatrix), 'midpoint'));
               } else if (seg.pStart && seg.pEnd) {
                 // Linear midpoint
                 const mid = vectorLerp(seg.pStart, seg.pEnd, 0.5);
-                targets.push(pointApplyMatrix(mid, worldMatrix));
+                targets.push(_snapKind(pointApplyMatrix(mid, worldMatrix), 'midpoint'));
               }
             });
           }
 
+          // Edges (v20261129f): the segments themselves, for the nearest point ALONG one. A dragged vertex's own segments are left out
+          // (by position - a segment holds copies or references): a vertex cannot snap onto the edge it is moving.
+          if (Snap.target('onEdges') || Snap.target('inter')) {   // (v20261129h) the segments feed Intersections too
+            const own = excludeVertices.filter(ev => ev.object === obj).map(ev => obj.localVertices[ev.vertexIndex]).filter(Boolean);
+            const touches = (p) => own.some(q => Math.abs(p[0] - q[0]) < 1e-9 && Math.abs(p[1] - q[1]) < 1e-9 && Math.abs(p[2] - q[2]) < 1e-9);
+            obj.getSegments().forEach(seg => {
+              if (seg.type === 'C' && seg.p0 && seg.p1 && seg.p2 && seg.p3) {
+                if (touches(seg.p0) || touches(seg.p3)) return;
+                edges.push({ c: [seg.p0, seg.p1, seg.p2, seg.p3].map(q => pointApplyMatrix(q, worldMatrix)) });   // an affine map keeps a cubic a cubic
+              } else if (seg.pStart && seg.pEnd) {
+                if (touches(seg.pStart) || touches(seg.pEnd)) return;
+                edges.push({ a: pointApplyMatrix(seg.pStart, worldMatrix), b: pointApplyMatrix(seg.pEnd, worldMatrix) });
+              }
+            });
+          }
+
+          // GENERATED GEOMETRY (v20261129j): what a modifier builds from this path (an extrusion's caps and side edges) - corners as points,
+          // edges into the same list, midpoints when Edge Midpoints is ticked
+          if (Snap.target('gen')) { try { _snapGenerated(obj, worldMatrix, targets, (Snap.target('onEdges') || Snap.target('inter')) ? edges : null, excludeVertices); } catch (e) { console.warn('[snap generated]', e); } }
+
           // BBox: center + 8 corners of local bounding box
-          if (snapToPointTargets.bbox && obj.localVertices.length > 0) {
+          if (Snap.target('bbox') && obj.localVertices.length > 0) {
             let minX = Infinity, minY = Infinity, minZ = Infinity;
             let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
             obj.localVertices.forEach(v => {
@@ -14674,20 +14936,20 @@
               if (v[2] < minZ) minZ = v[2]; if (v[2] > maxZ) maxZ = v[2];
             });
             // Center
-            targets.push(pointApplyMatrix([(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2], worldMatrix));
+            targets.push(_snapKind(pointApplyMatrix([(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2], worldMatrix), 'box'));
             // 8 corners
             for (const x of [minX, maxX]) {
               for (const y of [minY, maxY]) {
                 for (const z of [minZ, maxZ]) {
-                  targets.push(pointApplyMatrix([x, y, z], worldMatrix));
+                  targets.push(_snapKind(pointApplyMatrix([x, y, z], worldMatrix), 'box'));
                 }
               }
             }
           }
         } else if (obj.isGroup) {
           // Group origin (in world space - a nested group's position is parent-space; v20261030c)
-          if (snapToPointTargets.points) {
-            targets.push(_worldPositionOf(obj));
+          if (Snap.target('origins')) {
+            targets.push(_snapKind(_worldPositionOf(obj), 'origin'));
           }
           if (obj.children) {
             obj.children.forEach(child => collect(child));
@@ -14695,6 +14957,8 @@
         }
       };
       sceneObjects.forEach(obj => collect(obj));
+      if (Snap.target('inter') && edges.length > 1) { try { for (const q of _snapIntersections(edges)) targets.push(q); } catch (e) { console.warn('[snap intersections]', e); } }
+      targets.edges = Snap.target('onEdges') ? edges : [];   // a property of the list: a caller that pushes a point (the pivot's home) keeps it
       return targets;
     };
 
@@ -14740,7 +15004,7 @@
     // corners), the nearest within SNAP_TO_POINT_RADIUS on screen, and the result put back ON the drawing plane - a target off
     // the plane is taken at its foot, so a shape never leaves its workplane by snapping.
     const _creationSnap = (p, vpMatrix, planePoint, planeNormal, exclude) => {
-      if (!snapToPoint || !p) return p;
+      if (!Snap.points() || !p) return p;
       if (_snapTargetCache === null) _snapTargetCache = collectSnapTargets(new Set(exclude ? [exclude] : []), []);
       const q = trySnapToPoint(p, vpMatrix);
       if (q === p || !planeNormal || !planePoint) return q === p ? p : [...q];
@@ -14748,7 +15012,7 @@
       return vectorSubtract(q, vectorScale(n, d));
     };
     const trySnapToPoint = (candidateWorld, vpMatrix) => {
-      if ((!snapToPoint && !pivotSnapToPoint) || !_snapTargetCache || _snapTargetCache.length === 0) {
+      if (!Snap.points() || !_snapTargetCache || (_snapTargetCache.length === 0 && !(_snapTargetCache.edges && _snapTargetCache.edges.length))) {
         _snapIndicatorTarget = null;
         return candidateWorld;
       }
@@ -14779,8 +15043,167 @@
         }
       }
 
+      // SMART GUIDES (v20261129i): the guides are found once here and used in the order of the plan (section 4): two guides meeting near the
+      // pointer come before an edge point, one guide after it.
+      _snapGuideLines = null;
+      const _g = (!bestTarget && Snap.guides()) ? _snapGuideFind(candidateWorld, vpMatrix, cx, cy, threshold) : null;
+      if (_g && _g.two) { bestTarget = _g.two.q; _snapGuideLines = _g.two.lines; }
+      // EDGES (v20261129f): no point in reach -> the nearest point ALONG a segment (a point target always wins, as Illustrator's and Rhino's)
+      if (!bestTarget && _snapTargetCache.edges && _snapTargetCache.edges.length) bestTarget = _snapNearestOnEdges(_snapTargetCache.edges, cx, cy, vpMatrix, threshold);
+      if (!bestTarget && _g && _g.one) { bestTarget = _g.one.q; _snapGuideLines = _g.one.lines; }
+
       _snapIndicatorTarget = bestTarget;
       return bestTarget ? [...bestTarget] : candidateWorld;
+    };
+    // The nearest point ON an edge to the pointer (cx, cy, frame units), within thr; null when none. A line is found on the screen and taken
+    // back to WORLD through its two w's (under perspective the screen's halfway is not the segment's: t = s w0 / (s w0 + (1 - s) w1)); a cubic
+    // is found among 24 chords and then refined ON the curve (a chord's parameter is not the curve's - the v20261124m lesson), so the point is
+    // a point of the curve the canvas draws. A segment with a point behind the eye (w <= 0) is skipped.
+    const _snapScr = (p, M) => { const q = transformVertex(p, M); return q ? [(q[0] * FRAME_SIZE) / 2, (-q[1] * FRAME_SIZE) / 2, q[3]] : null; };
+    const _snapBez = (c, u) => { const m = 1 - u, k0 = m * m * m, k1 = 3 * m * m * u, k2 = 3 * m * u * u, k3 = u * u * u; return [0, 1, 2].map(i => k0 * c[0][i] + k1 * c[1][i] + k2 * c[2][i] + k3 * c[3][i]); };
+    const _snapNearestOnEdges = (edges, cx, cy, M, thr) => {
+      let best = null, bd = thr;
+      const near = (A, B) => {
+        const dx = B[0] - A[0], dy = B[1] - A[1], L2 = dx * dx + dy * dy;
+        const s = L2 > 1e-12 ? Math.max(0, Math.min(1, ((cx - A[0]) * dx + (cy - A[1]) * dy) / L2)) : 0;
+        return { s, d: Math.hypot(cx - (A[0] + dx * s), cy - (A[1] + dy * s)) };
+      };
+      const N = 24;
+      for (const e of edges) {
+        if (e.a) {
+          const A = _snapScr(e.a, M), B = _snapScr(e.b, M);
+          if (!A || !B || A[2] <= 0 || B[2] <= 0) continue;
+          const h = near(A, B);
+          if (h.d < bd) { const den = h.s * A[2] + (1 - h.s) * B[2]; bd = h.d; best = vectorLerp(e.a, e.b, Math.abs(den) > 1e-12 ? h.s * A[2] / den : h.s); }   // kind set at the return
+          continue;
+        }
+        const ev = e.f || ((u) => _snapBez(e.c, u)), NN = e.n || N;   // (v20261129k) { f, n }: a generated curve given by its own map (a revolve's ring)
+        const P = [];
+        for (let i = 0; i <= NN; i++) { const q = _snapScr(ev(i / NN), M); if (!q || q[2] <= 0) break; P.push(q); }
+        if (P.length !== NN + 1) continue;
+        let bi = -1, bdd = Infinity;
+        for (let i = 0; i < NN; i++) { const h = near(P[i], P[i + 1]); if (h.d < bdd) { bdd = h.d; bi = i; } }
+        if (bdd > thr * 2) continue;   // a chord lies within a small fraction of the radius of its curve: the refine decides
+        const dist = (u) => { const q = _snapScr(ev(u), M); return q ? Math.hypot(cx - q[0], cy - q[1]) : Infinity; };
+        let lo = Math.max(0, (bi - 1) / NN), hi = Math.min(1, (bi + 2) / NN);
+        for (let k = 0; k < 40; k++) { const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3; if (dist(m1) < dist(m2)) hi = m2; else lo = m1; }
+        const u = (lo + hi) / 2, d = dist(u);
+        if (d < bd) { bd = d; best = ev(u); }
+      }
+      return _snapKind(best, 'edge');
+    };
+    // SNAP FROM THE POINT YOU HOLD (v20261129g, PLAN-smart-guides-intersections-261129 S0). A V body drag snapped the object's world anchor
+    // (_dsRefW(): its origin or pivot) - a point often not on the art - never the corner under the pointer. At the press, the nearest anchor of
+    // the dragged objects to the pointer within SNAP_TO_POINT_RADIUS (and, with Bounding Box ticked, their boxes' corners and centres) is the
+    // point the drag snaps FROM: _snapFromOff = that point - the reference, a world offset that rides the drag (the objects move rigidly).
+    // None in reach: null - the reference snaps, exactly as before. Read by the translate chain that writes the position (grep _snapFromOff).
+    // A CONSTRAINED DRAG KEEPS ITS CONSTRAINT (v20261129g, S1). The gizmo's axis and plane drags (the move's and the pivot's) took whatever
+    // point the snap returned: a target off the axis pulled the object off it (snap_probe L4 could not see it - its corner lay on the axis).
+    // The snap's answer, as a delta from the reference, is put back on the axis (its component along it) or in the plane (its normal part
+    // removed): the point of the constraint nearest the target. A delta already on it comes back unchanged up to rounding - an unsnapped
+    // move is never passed through (the callers' identity: trySnapToPoint returns its own candidate).
+    const _snapOnAxis = (d, axis) => { const aa = vectorDot(axis, axis); return aa > 1e-18 ? vectorScale(axis, vectorDot(d, axis) / aa) : d; };
+    const _snapOnPlane = (d, n) => { const nn = n ? vectorDot(n, n) : 0; return nn > 1e-18 ? vectorSubtract(d, vectorScale(n, vectorDot(d, n) / nn)) : d; };
+    let _snapFromOff = null;
+    const _snapFromAt = (event, objs, ref) => {
+      _snapFromOff = null;
+      if (!event || !ref || !objs || !objs.length) return null;
+      let f = null;
+      try { const ctm = pathHighlightGroup.getScreenCTM(), pt = pathHighlightGroup.ownerSVGElement.createSVGPoint(); pt.x = event.clientX; pt.y = event.clientY; f = pt.matrixTransform(ctm.inverse()); } catch (e) { return null; }
+      const M = matrixMultiply(activeCamera.createProjectionMatrix(), activeCamera.createViewMatrix());
+      let best = null, bd = SNAP_TO_POINT_RADIUS / getViewScale();
+      const consider = (w) => { const q = _snapScr(w, M); if (!q || q[2] <= 0) return; const d = Math.hypot(q[0] - f.x, q[1] - f.y); if (d < bd) { bd = d; best = w; } };
+      const walk = (o) => {
+        if (!o || o.mode2D || o.visible === false) return;
+        if (o.isGroup) { (o.children || []).forEach(walk); return; }
+        if (!o.localVertices || !o.localVertices.length || !o.getWorldMatrix) return;
+        const W = o.getWorldMatrix();
+        o.localVertices.forEach(v => consider(pointApplyMatrix(v, W)));
+        if (Snap.target('bbox')) {
+          const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+          o.localVertices.forEach(v => { for (let k = 0; k < 3; k++) { if (v[k] < lo[k]) lo[k] = v[k]; if (v[k] > hi[k]) hi[k] = v[k]; } });
+          consider(pointApplyMatrix([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2], W));
+          for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) consider(pointApplyMatrix([x, y, z], W));
+        }
+      };
+      objs.forEach(walk);
+      if (best) _snapFromOff = vectorSubtract(best, ref);
+      return _snapFromOff;
+    };
+
+    // SMART GUIDES (v20261129i, PLAN-smart-guides-intersections-261129 S3). A guide is ONE coordinate made equal in the WORKPLANE's frame
+    // (getGridBasis: u, v): "aligned with A along u" = the candidate P moved along u until P.u = A.u, everything else as the gesture left it.
+    // Two guides from different sources compose (P.u = A.u and P.v = B.v - the point where the guides meet). Coordinates, not lines through
+    // A: two 3D lines rarely meet, two coordinates always do. The sources are the gesture's POINT targets (the ticked kinds, intersections
+    // included). The radius is SNAP_TO_POINT_RADIUS ON SCREEN, measured at P (the frame units one world unit of u / v spans there).
+    // Off while Grid is on (Snap.guides()). _snapGuideLines: what the overlay draws - per guide its source, its axis and the snapped point.
+    let _snapGuideLines = null;
+    const _snapAxisName = (a) => { const k = a.map(Math.abs), i = k.indexOf(Math.max(...k)); return k[i] > 1 - 1e-9 ? 'XYZ'[i] : null; };
+    const _snapGuideFind = (P, M, cx, cy, thr) => {
+      const pts = _snapTargetCache; if (!pts || !pts.length) return null;
+      let B = null; try { B = getGridBasis(); } catch (e) { return null; }
+      if (!B || !B.u || !B.v) return null;
+      const u = vectorNormalize(B.u), v = vectorNormalize(B.v), p0 = _snapScr(P, M); if (!p0) return null;
+      const span = (ax) => { const h = 1e-3, q = _snapScr(vectorAdd(P, vectorScale(ax, h)), M); return q ? Math.hypot(q[0] - p0[0], q[1] - p0[1]) / h : 0; };
+      const Lu = span(u), Lv = span(v); if (!(Lu > 0) || !(Lv > 0)) return null;
+      let bu = null, bv = null;
+      for (const A of pts) {
+        const d = vectorSubtract(A, P), du = vectorDot(d, u), dv = vectorDot(d, v);
+        const pu = Math.abs(du) * Lu, pv = Math.abs(dv) * Lv;   // the screen length of the move along u / v (to first order; checked below)
+        if (pu <= thr && (!bu || pu < bu.px)) bu = { A, d: du, px: pu };
+        if (pv <= thr && (!bv || pv < bv.px)) bv = { A, d: dv, px: pv };
+      }
+      const at = (q) => { const s = _snapScr(q, M); return s ? Math.hypot(s[0] - cx, s[1] - cy) : Infinity; };
+      const nm = (ax) => _snapAxisName(ax) || (ax === u ? 'u' : 'v');
+      const line = (g, ax, other, q) => ({ from: g.A, along: other, axis: ax, to: q });   // the guide runs through A along the OTHER axis
+      const out = {};
+      if (bu && bv) {
+        const q = vectorAdd(P, vectorAdd(vectorScale(u, bu.d), vectorScale(v, bv.d)));
+        if (at(q) <= thr) out.two = { q: _snapKind(q, 'align ' + nm(u) + ' + ' + nm(v)), lines: [line(bu, u, v, q), line(bv, v, u, q)] };
+      }
+      const one = [bu && { g: bu, ax: u, other: v }, bv && { g: bv, ax: v, other: u }].filter(Boolean).map(o => ({ ...o, q: vectorAdd(P, vectorScale(o.ax, o.g.d)) })).filter(o => at(o.q) <= thr).sort((a, b) => at(a.q) - at(b.q))[0];
+      if (one) out.one = { q: _snapKind(one.q, 'align ' + nm(one.ax)), lines: [line(one.g, one.ax, one.other, one.q)] };
+      return (out.two || out.one) ? out : null;
+    };
+    // The overlay: a guide is a CONTINUOUS witness line (MARK_W, opacity 0.5 - it carries a coordinate from one point to another; a dash means
+    // movement or an axis), from its source along the guide to the foot of the snapped point, 5 px past both ends; a LEG to the point (0.5)
+    // when the point is off the source's plane (the readout's staircase). In #pathHighlightGroup beside the ring: never exported, hidden with Tab.
+    const _drawSnapGuides = (vp, scale, ink) => {   // ink: render()'s _highlightColor (a local there), the ring's colour
+      for (const el of pathHighlightGroup.querySelectorAll('.snap-guide')) el.remove();
+      if (!_snapGuideLines || !_snapIndicatorTarget) return;
+      let W = 1.5; try { W = DragReadout.MARK_W || 1.5; } catch (e) { }
+      const seg = (a, b, ext) => {
+        const A = _snapScr(a, vp), Bq = _snapScr(b, vp); if (!A || !Bq || A[2] <= 0 || Bq[2] <= 0) return;
+        const dx = Bq[0] - A[0], dy = Bq[1] - A[1], L = Math.hypot(dx, dy); if (L < 1e-9) return;
+        const e = ext / scale, ux = dx / L, uy = dy / L;
+        const el = document.createElementNS(svgNS, 'line'); el.setAttribute('class', 'snap-guide');
+        el.setAttribute('x1', A[0] - ux * e); el.setAttribute('y1', A[1] - uy * e); el.setAttribute('x2', Bq[0] + ux * e); el.setAttribute('y2', Bq[1] + uy * e);
+        el.setAttribute('stroke', ink || 'currentColor'); el.setAttribute('stroke-width', W / scale); el.setAttribute('stroke-opacity', 0.5); el.setAttribute('fill', 'none');
+        el.style.pointerEvents = 'none'; pathHighlightGroup.appendChild(el);
+      };
+      for (const g of _snapGuideLines) {
+        const foot = vectorAdd(g.from, vectorScale(g.along, vectorDot(vectorSubtract(g.to, g.from), g.along)));
+        seg(g.from, foot, 5);
+        if (Math.hypot(...vectorSubtract(g.to, foot)) > 1e-9) seg(foot, g.to, 0);
+      }
+    };
+
+    // THE CATCH'S NAME (v20261129h, plan decision 3): a pill beside the snap ring saying what was caught - anchor, origin, midpoint, box, edge,
+    // intersect, apparent (an apparent intersection: one segment behind the other). HTML in #dragPillLayer (the pills' layer, above the
+    // canvas, pointer-events none), one reused element; the canvas-hud-bar tokens follow the PAPER like every pill. Hidden with the ring.
+    const SNAP_KIND_TEXT = { anchor: 'point', corner: 'corner', origin: 'origin', midpoint: 'midpoint', box: 'box', edge: 'edge', intersect: 'intersect', apparent: 'apparent intersect' };
+    let _snapLabelEl = null;
+    const _drawSnapLabel = (kind, fx, fy, ringPx, scale) => {
+      const text = kind && (SNAP_KIND_TEXT[kind] || (/^align /.test(kind) ? kind : null));   // (v20261129i) 'align X', 'align X + Y'
+      if (!text) { if (_snapLabelEl && !_snapLabelEl.hidden) _snapLabelEl.hidden = true; return; }
+      if (!_snapLabelEl) {
+        const layer = document.getElementById('dragPillLayer'); if (!layer) return;
+        _snapLabelEl = document.createElement('div'); _snapLabelEl.className = 'canvas-hud-bar snap-catch'; _snapLabelEl.id = 'snapCatchLabel'; layer.appendChild(_snapLabelEl);
+      }
+      if (_snapLabelEl.textContent !== text) _snapLabelEl.textContent = text;
+      const x = Math.round(width / 2 + CANVAS_OFFSET_X + fx * scale + ringPx + 6), y = Math.round(height / 2 + CANVAS_OFFSET_Y + fy * scale - ringPx - 22);
+      _snapLabelEl.style.transform = 'translate(' + x + 'px, ' + y + 'px)';
+      if (_snapLabelEl.hidden) _snapLabelEl.hidden = false;
     };
 
     // Helper: project a movement vector onto the workplane (remove normal component)
@@ -15404,12 +15827,6 @@
           // Reset Close Path checkbox
           const penClosePathCb = document.getElementById('penClosePath');
           if (penClosePathCb) penClosePathCb.checked = false;
-          // Sync snap-to-point state from global
-          const penCb = document.getElementById('penSnapToPointCb');
-          if (penCb) penCb.checked = snapToPoint;
-          const penOpts = document.getElementById('penSnapToPointOptions');
-          if (penOpts) penOpts.style.display = snapToPoint ? 'flex' : 'none';
-          syncSnapTargetCheckboxes();
         }
       }
 
@@ -17255,7 +17672,6 @@
 
     // --- PIVOT TOOL SESSION ---
     let pivotToolSession = null;
-    let pivotSnapToPoint = false;
 
     const pivotToolXEl = document.getElementById('pivotToolX');
     const pivotToolYEl = document.getElementById('pivotToolY');
@@ -17272,7 +17688,6 @@
     const pivotToolWEls = ['pivotToolWX', 'pivotToolWY', 'pivotToolWZ'].map(id => document.getElementById(id));   // v20261004d
     const pivotCenterOriginBtn = document.getElementById('pivotCenterOriginBtn');   // v20261004c
     const pivotBakeOriginBtn = document.getElementById('pivotBakeOriginBtn');
-    const pivotSnapToPointCb = document.getElementById('pivotSnapToPointCb');
 
     const _pivotSessionHasDelta = () => {
       if (!pivotToolSession || !pivotToolSession.startPivot) return false;
@@ -17396,12 +17811,6 @@
     if (pivotToolRotYEl) pivotToolRotYEl.addEventListener('input', processPivotRotInput);
     if (pivotToolRotZEl) pivotToolRotZEl.addEventListener('input', processPivotRotInput);
 
-    if (pivotSnapToPointCb) {
-      pivotSnapToPointCb.addEventListener('change', (e) => {
-        pivotSnapToPoint = e.target.checked;
-        _snapTargetCache = null;
-      });
-    }
 
     if (pivotToCenterBtn) {
       pivotToCenterBtn.addEventListener('click', () => {
@@ -21639,7 +22048,7 @@
       if (!d || d.obj !== pendingPolygon) return;
       const m = ((event.clientX - d.x0) * d.sdir[0] + (event.clientY - d.y0) * d.sdir[1]) / d.pxPerUnit;
       let s = d.st.d + m * (d.st.k || 1);   // a symmetric Path's front face moves half the depth (v20261003n)
-      if (activeWorkplane.snapToGrid) s = Math.round(s / activeWorkplane.gridSize) * activeWorkplane.gridSize;
+      if (Snap.grid()) s = Math.round(s / activeWorkplane.gridSize) * activeWorkplane.gridSize;
       _shape3dApplyDepth(d.obj, d.st, s);
     };
     const _shape3dEndDepthDrag = () => {
@@ -21721,7 +22130,7 @@
       const d = _spiralHeightDrag;
       if (!d || d.obj !== pendingPolygon) return;
       let h = d.h0 + ((event.clientX - d.x0) * d.sdir[0] + (event.clientY - d.y0) * d.sdir[1]) / d.pxPerUnit;
-      if (activeWorkplane.snapToGrid) h = Math.round(h / activeWorkplane.gridSize) * activeWorkplane.gridSize;
+      if (Snap.grid()) h = Math.round(h / activeWorkplane.gridSize) * activeWorkplane.gridSize;
       const el = document.getElementById('snfHeight'); if (!el) return;
       el.value = toDisplay(h).toFixed(2);
       el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -23919,6 +24328,7 @@
         if (sizeInput) sizeInput.value = toDisplay(this.gridSize).toFixed(2);
         const snapCb = document.getElementById('snapToGridCheckbox');
         if (snapCb) snapCb.checked = this.snapToGrid;
+        try { Snap.syncControls(); } catch (e) { }   // SNAPPING (v20261129d): the Snapping panel's Grid row is the same tick
         // Refresh visual grid to match this workplane's grid size
         if (typeof updateVisualGrid === 'function') updateVisualGrid(this.gridSize);
       }
@@ -81337,20 +81747,14 @@
       const start = Math.ceil(-GRID_EXTENT / spacing) * spacing;
 
       // Grid line styling reads the global grid-appearance prefs (color/opacity/
-      // weight). Base lines are uniform; the YZ center-axis line keeps a RELATIVE
-      // emphasis derived from the base so the defaults (black, 0.2, 1) reproduce the
-      // historical look (axis opacity 0.5, width 2) and larger weights stay
-      // proportional.
+      // weight). Every line of every grid is uniform. (v20261129g, owner: "the YZ workplane is showing up different from others" - the YZ
+      // grid alone drew its two centre lines at 2.5x the opacity and twice the width, a leftover of the days it was the only standing
+      // grid; on the YZ plane those lines lie ON the world Y and Z axes, which then read darker, heavier and as long as the grid. The XY and
+      // XZ planes draw gridLinesXY, which never had it.)
       const _styleBase = (line) => {
         line.setAttribute('stroke', gridColor);
         line.setAttribute('stroke-opacity', gridOpacity);
         line.setAttribute('stroke-width', gridWeight);
-      };
-      const _styleAxis = (line, val) => {
-        const isAxis = Math.abs(val) < 0.001;
-        line.setAttribute('stroke', gridColor);
-        line.setAttribute('stroke-opacity', isAxis ? Math.min(1, gridOpacity * 2.5) : gridOpacity);
-        line.setAttribute('stroke-width', isAxis ? gridWeight * 2 : gridWeight);
       };
 
       // THE XZ GRID IS GONE (v20260904o, idle-frame plan stage 1). `gridLines` /
@@ -81380,13 +81784,13 @@
         gridLinesXY.push({ line: line, v1: [-GRID_EXTENT, val, 0], v2: [GRID_EXTENT, val, 0] });
       }
 
-      // YZ Grid (center axis line emphasized)
+      // YZ Grid (uniform since v20261129g, like the XY lines)
       for (let i = start; i <= GRID_EXTENT; i += spacing) {
         const val = Math.round(i * 1000) / 1000;
         if (val > GRID_EXTENT) break;
 
         const line = document.createElementNS(svgNS, 'line');
-        _styleAxis(line, val);
+        _styleBase(line);
         gridGroupYZ.appendChild(line);
         gridLinesYZ.push({ line: line, v1: [0, val, -GRID_EXTENT], v2: [0, val, GRID_EXTENT] });
       }
@@ -81395,7 +81799,7 @@
         if (val > GRID_EXTENT) break;
 
         const line = document.createElementNS(svgNS, 'line');
-        _styleAxis(line, val);
+        _styleBase(line);
         gridGroupYZ.appendChild(line);
         gridLinesYZ.push({ line: line, v1: [0, -GRID_EXTENT, val], v2: [0, GRID_EXTENT, val] });
       }
@@ -81406,21 +81810,12 @@
     // line, which is fine for a settings edit but is a full grid DOM rebuild per
     // frame once Grid Opacity is animated (the Workplane timeline group). Only
     // stroke-opacity varies here, so the line geometry and the arrays are
-    // untouched; the YZ centre-axis keeps the same DERIVED emphasis
-    // (min(1, x2.5)) that _styleAxis applies, so an animated grid and a
+    // untouched; every line takes the one opacity (the YZ centre-axis emphasis went in v20261129g), so an animated grid and a
     // settings-edited grid land on identical attributes at the same value.
     const restyleGridOpacity = () => {
       const base = gridOpacity;
-      const axis = Math.min(1, gridOpacity * 2.5);
       for (const g of gridLinesXY) g.line.setAttribute('stroke-opacity', base);
-      for (const g of gridLinesYZ) {
-        // _styleAxis(line, val) tests |val| < 0.001, where val is whichever
-        // coordinate is CONSTANT along the line: the Y-run lines hold v1[1] ===
-        // v2[1] === val, the Z-run lines hold v1[2] === v2[2] === val. Recovering
-        // val that way reproduces the same verdict exactly.
-        const val = (g.v1[1] === g.v2[1]) ? g.v1[1] : g.v1[2];
-        g.line.setAttribute('stroke-opacity', Math.abs(val) < 0.001 ? axis : base);
-      }
+      for (const g of gridLinesYZ) g.line.setAttribute('stroke-opacity', base);
     };
 
     const project = (v, matrix) => {
@@ -88622,7 +89017,7 @@
       const t = vectorSubtract(pp, ray.origin).reduce((s, v, k) => s + v * n[k], 0) / denom;
       if (t < 0) return null;
       let cursorWorld = vectorAdd(ray.origin, vectorScale(ray.direction, t));
-      if (activeWorkplane.snapToGrid) {
+      if (Snap.grid()) {
         const basis = _pen2D ? { u: [1, 0, 0], v: [0, 1, 0] } : getGridBasis();
         cursorWorld = snapPointToPlaneLocal(cursorWorld, pp, basis.u, basis.v, activeWorkplane.gridSize);
       }
@@ -101218,7 +101613,7 @@
         const oldSnapIndicator = document.getElementById('snapIndicatorCircle');
         if (oldSnapIndicator) oldSnapIndicator.remove();
 
-        if (_snapIndicatorTarget && (snapToPoint || pivotSnapToPoint)) {
+        if (_snapIndicatorTarget && Snap.points()) {
           const snapScreen = transformVertex(_snapIndicatorTarget, vpMatrix);
           if (snapScreen) {
             const sx = (snapScreen[0] * FRAME_SIZE) / 2;
@@ -101235,8 +101630,10 @@
             circle.setAttribute('stroke-width', 1 / scale);
             circle.style.pointerEvents = 'none';
             pathHighlightGroup.appendChild(circle);
-          }
-        }
+            _drawSnapLabel(_snapIndicatorTarget.kind, sx, sy, snapRadius, scale);
+            _drawSnapGuides(vpMatrix, scale, _highlightColor);   // (v20261129i) Smart Guides
+          } else { _drawSnapLabel(null); _snapGuideLines = null; _drawSnapGuides(vpMatrix, scale); }
+        } else { _drawSnapLabel(null); _snapGuideLines = null; _drawSnapGuides(vpMatrix, scale); }
 
         // DRAG READOUT (v20260915d): the vector, the staircase and the label of
         // a translate drag in flight. Same group and lifetime as the snap circle.
@@ -103625,7 +104022,7 @@
       if (c.mode === 'marquee-select') { const mr = document.getElementById('marqueeRect'); if (mr) mr.style.display = 'none'; }
       // the state onMouseUp leaves, without its tail (no push, no auto-key, no deselect)
       dragMode = 'none'; lockedAxis = 'none'; isConstrainedDrag = false; _cameraDragPending = false; _orbitByTool = false; gizmoScreenRotationAngle = 0;
-      _dsHandleCtx = null; _extrudeDrag = null; dragStartVertexPosition = null; dragStartWorldPosition = null; dragStartPlaneHit = null;
+      _dsHandleCtx = null; _extrudeDrag = null; dragStartVertexPosition = null; dragStartWorldPosition = null; dragStartPlaneHit = null; _snapFromOff = null;
       _snapTargetCache = null; _snapIndicatorTarget = null; _dragFrozenDepthAxis = null;
       try { DragReadout.abort(); DragReadout.rot.active = false; DragReadout.rot.kept = false; DragReadout.clearSticky(); DragReadout.syncHint(); } catch (e) { }
       try { FreeDragPlane.clear(); } catch (e) { }
@@ -104094,14 +104491,14 @@
                 }
               }
 
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 // 2D MODE: snap in frame axes (plane point is [0,0,z] there)
                 const basis = _pen2D ? { u: [1, 0, 0], v: [0, 1, 0] } : getGridBasis();
                 hitPoint = snapPointToPlaneLocal(hitPoint, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
               }
               // Snap to point (if enabled; 2D skips — frame space can't be
               // compared through the camera projection)
-              if (!_pen2D && snapToPoint) {
+              if (!_pen2D && Snap.points()) {
                 if (_snapTargetCache === null) {
                   // Include activePath for self-snapping but exclude the last anchor
                   // (the point the cursor is extending from) and its bezier handles
@@ -104240,7 +104637,7 @@
             if (t >= 0) {
               let hitPoint = vectorAdd(ray.origin, vectorScale(ray.direction, t));
 
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 const basis = getGridBasis();
                 hitPoint = snapPointToPlaneLocal(hitPoint, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
               }
@@ -104297,7 +104694,7 @@
             const tL = vectorSubtract(wpL.point, rayL.origin).reduce((s, v, i) => s + v * nL[i], 0) / den;
             if (tL >= 0) {
               let hitL = vectorAdd(rayL.origin, vectorScale(rayL.direction, tL));
-              if (activeWorkplane.snapToGrid) { const bL = getGridBasis(); hitL = snapPointToPlaneLocal(hitL, wpL.point, bL.u, bL.v, activeWorkplane.gridSize); }
+              if (Snap.grid()) { const bL = getGridBasis(); hitL = snapPointToPlaneLocal(hitL, wpL.point, bL.u, bL.v, activeWorkplane.gridSize); }
               hitL = _creationSnap(hitL, vpL, wpL.point, wpL.normal);   // (v20261030x) Snap to Point
               const _newLight = createLightAt(hitL);
               setTool('select');   // T10.2 / D3 (v20261114j): one light per pick of the tool
@@ -104325,7 +104722,7 @@
             const t = vectorSubtract(planePoint, ray.origin).reduce((sum, v, i) => sum + v * planeNormal[i], 0) / denom;
             if (t >= 0) {
               let hitPoint = vectorAdd(ray.origin, vectorScale(ray.direction, t));
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 const basis = getGridBasis();
                 hitPoint = snapPointToPlaneLocal(hitPoint, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
               }
@@ -104377,7 +104774,7 @@
             const t = vectorSubtract(planePoint, ray.origin).reduce((sum, v, i) => sum + v * planeNormal[i], 0) / denom;
             if (t >= 0) {
               let hitPoint = vectorAdd(ray.origin, vectorScale(ray.direction, t));
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 const basis = getGridBasis();
                 hitPoint = snapPointToPlaneLocal(hitPoint, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
               }
@@ -104407,7 +104804,7 @@
             const t = vectorSubtract(planePoint, ray.origin).reduce((sum, v, i) => sum + v * planeNormal[i], 0) / denom;
             if (t >= 0) {
               let hitPoint = vectorAdd(ray.origin, vectorScale(ray.direction, t));
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 const basis = getGridBasis();
                 hitPoint = snapPointToPlaneLocal(hitPoint, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
               }
@@ -104437,7 +104834,7 @@
             const t = vectorSubtract(planePoint, ray.origin).reduce((sum, v, i) => sum + v * planeNormal[i], 0) / denom;
             if (t >= 0) {
               let hitPoint = vectorAdd(ray.origin, vectorScale(ray.direction, t));
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 const basis = getGridBasis();
                 hitPoint = snapPointToPlaneLocal(hitPoint, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
               }
@@ -104467,7 +104864,7 @@
             const t = vectorSubtract(planePoint, ray.origin).reduce((sum, v, i) => sum + v * planeNormal[i], 0) / denom;
             if (t >= 0) {
               let hitPoint = vectorAdd(ray.origin, vectorScale(ray.direction, t));
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 const basis = getGridBasis();
                 hitPoint = snapPointToPlaneLocal(hitPoint, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
               }
@@ -104560,7 +104957,7 @@
             if (t >= 0) {
               let hitPoint = vectorAdd(ray.origin, vectorScale(ray.direction, t));
 
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 const basis = getGridBasis();
                 hitPoint = snapPointToPlaneLocal(hitPoint, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
               }
@@ -104904,6 +105301,7 @@
 
             dragStartWorldPosition = selectedObject ? selectedObject.position : [0, 0, 0]; dragStartWorldAnchor = selectedObject ? getPivotAnchorWorld(selectedObject) : null;   // v20260908e
             if (selectedObjects.length > 0) selectedObjects.forEach(o => o.dragStartPos = [...o.position]);
+            _snapFromAt(event, selectedObjects.length ? selectedObjects : (selectedObject ? [selectedObject] : []), _dsRefW());   // S0 (v20261129g): the point you hold
 
             if ((currentTool === 'rotate' || currentTool === 'select' || currentTool === 'directSelect') && _lockedRefusal()) {
               dragMode = 'none';   // T1 (v20261114a): the selection holds a locked object - selected, not moved
@@ -105046,14 +105444,14 @@
             const t = vectorSubtract(planePoint, ray.origin).reduce((sum, v, i) => sum + v * planeNormal[i], 0) / denom;
             if (t >= 0) {
               let hitPoint = vectorAdd(ray.origin, vectorScale(ray.direction, t));
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 // 2D MODE: snap in frame axes (plane point is [0,0,z] there)
                 const basis = _pen2D ? { u: [1, 0, 0], v: [0, 1, 0] } : getGridBasis();
                 hitPoint = snapPointToPlaneLocal(hitPoint, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
               }
               // Snap to point preview — shows indicator circle during hover
               // (2D skips — frame space vs camera projection)
-              if (!_pen2D && snapToPoint) {
+              if (!_pen2D && Snap.points()) {
                 if (_snapTargetCache === null) {
                   // Include activePath for self-snapping but exclude last anchor + handles
                   const excludeVertices = [];
@@ -105093,7 +105491,7 @@
           _penPreviewLocalHit = null;
           penPreviewPath.style.display = 'none';
         }
-      } else if (currentTool === 'pen' && !activePath && snapToPoint && dragMode === 'none') {
+      } else if (currentTool === 'pen' && !activePath && Snap.points() && dragMode === 'none') {
         // Pen tool with no active path yet — provide snap indicator preview
         const viewMatrix = activeCamera.createViewMatrix();
         const projectionMatrix = activeCamera.createProjectionMatrix();
@@ -105108,7 +105506,7 @@
             const t = vectorSubtract(planePoint, ray.origin).reduce((sum, v, i) => sum + v * planeNormal[i], 0) / denom;
             if (t >= 0) {
               let hitPoint = vectorAdd(ray.origin, vectorScale(ray.direction, t));
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 const basis = getGridBasis();
                 hitPoint = snapPointToPlaneLocal(hitPoint, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
               }
@@ -105314,7 +105712,7 @@
       if (dragMode === 'none') return;
 
       // Lazy-init snap target cache on first drag frame
-      if ((snapToPoint || pivotSnapToPoint) && _snapTargetCache === null &&
+      if (Snap.points() && _snapTargetCache === null &&
         (dragMode.startsWith('translate') || dragMode === 'translate-radial')) {
         const { excludeObjects, excludeVertices } = buildSnapExcludeSet();
         _snapTargetCache = collectSnapTargets(excludeObjects, excludeVertices);
@@ -105323,7 +105721,7 @@
         // origin in one gesture. Groups have no vertex targets, so this also gives
         // grouped objects a snappable pivot home.
         if (dragMode.startsWith('translate-pivot') && selectedObject) {
-          _snapTargetCache.push([...selectedObject.position]);
+          _snapTargetCache.push(_snapKind([...selectedObject.position], 'origin'));
         }
       }
 
@@ -105367,7 +105765,7 @@
             if (t >= 0) {
               let hitPoint = vectorAdd(ray.origin, vectorScale(ray.direction, t));
 
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 const basis = getGridBasis();
                 hitPoint = snapPointToPlaneLocal(hitPoint, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
               }
@@ -105414,7 +105812,7 @@
         const t = vectorSubtract(planePoint, ray.origin).reduce((sum, v, i) => sum + v * planeNormal[i], 0) / denom;
         if (t < 0) return;
         let cursorWorld = vectorAdd(ray.origin, vectorScale(ray.direction, t));
-        if (activeWorkplane.snapToGrid) {
+        if (Snap.grid()) {
           const basis = getGridBasis();
           cursorWorld = snapPointToPlaneLocal(cursorWorld, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
         }
@@ -105569,13 +105967,13 @@
         const t = vectorSubtract(planePoint, ray.origin).reduce((sum, v, i) => sum + v * planeNormal[i], 0) / denom;
         if (t < 0) return;
         let cursorWorld = vectorAdd(ray.origin, vectorScale(ray.direction, t));
-        if (activeWorkplane.snapToGrid) {
+        if (Snap.grid()) {
           // 2D MODE: snap in frame axes (plane point is [0,0,z] there)
           const basis = _pen2D ? { u: [1, 0, 0], v: [0, 1, 0] } : getGridBasis();
           cursorWorld = snapPointToPlaneLocal(cursorWorld, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
         }
         // Snap to point during vertex drag (if enabled; 2D skips)
-        if (!_pen2D && snapToPoint) {
+        if (!_pen2D && Snap.points()) {
           if (_snapTargetCache === null) {
             // Include activePath for self-snapping, exclude dragged vertex
             const excludeVertices = [];
@@ -105664,7 +106062,7 @@
         const t = vectorSubtract(planePoint, ray.origin).reduce((sum, v, i) => sum + v * planeNormal[i], 0) / denom;
         if (t < 0) return;
         let cursorWorld = vectorAdd(ray.origin, vectorScale(ray.direction, t));
-        if (activeWorkplane.snapToGrid) {
+        if (Snap.grid()) {
           // 2D MODE: snap in frame axes (plane point is [0,0,z] there)
           const basis = _pen2D ? { u: [1, 0, 0], v: [0, 1, 0] } : getGridBasis();
           cursorWorld = snapPointToPlaneLocal(cursorWorld, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
@@ -106025,7 +106423,7 @@
 
         // Snap to point (post-process on incremental translate; 2D skips —
         // frame space can't be compared through the camera projection)
-        if (!subj2D && snapToPoint && _snapTargetCache) {
+        if (!subj2D && Snap.points() && _snapTargetCache) {
           const _vpM = matrixMultiply(activeCamera.createProjectionMatrix(), activeCamera.createViewMatrix());
           if (selectedVertexInfo) {
             // Vertex snap: compute candidate vertex world position
@@ -106294,7 +106692,7 @@
           const p2w = subj2D ? 1 / (BASE_DISPLAY_SCALE * (getViewScale())) : worldPerPixelAt(subjectPosition, dist);   // v20261128a: = getPixelToWorldFactor(dist) under Orthographic / Oblique (v20261128b: a perspective camera reads the true step)
           let signed = d.startSigned + dot * p2w / projLen;
           d.unitsPerPx = p2w / projLen;   // for the release-at-zero band (a few px, not a fixed unit)
-          if (activeWorkplane.snapToGrid) signed = Math.round(signed / activeWorkplane.gridSize) * activeWorkplane.gridSize;
+          if (Snap.grid()) signed = Math.round(signed / activeWorkplane.gridSize) * activeWorkplane.gridSize;
           if (Math.abs(signed) > EXTRUDE_TOOL_EPS) d.sign = signed >= 0 ? 1 : -1;
           const s = d.settings;
           const wasOn = !!s.enabled;
@@ -106374,7 +106772,7 @@
           : worldPerPixelAt(subjectPosition, distance);   // v20261128a: = getPixelToWorldFactor(distance) under Orthographic / Oblique (v20261128b: a perspective camera reads the true step)
         let totalMoveAmount = totalDotProduct * pixelToWorld / projectedAxisLength;
 
-        if (activeWorkplane.snapToGrid) {
+        if (Snap.grid()) {
           totalMoveAmount = Math.round(totalMoveAmount / activeWorkplane.gridSize) * activeWorkplane.gridSize;
         }
 
@@ -106382,11 +106780,11 @@
 
         // Snap to point (post-process) — 2D subjects skip it: their frame
         // coordinates can't be compared through the camera projection.
-        if (!subj2D && snapToPoint && _snapTargetCache) {
+        if (!subj2D && Snap.points() && _snapTargetCache) {
           const _vpM = matrixMultiply(activeCamera.createProjectionMatrix(), activeCamera.createViewMatrix());
           const _candidatePos = vectorAdd(_dsRefW(), totalWorldDelta);
           const _snappedPos = trySnapToPoint(_candidatePos, _vpM);
-          totalWorldDelta = vectorSubtract(_snappedPos, _dsRefW());
+          totalWorldDelta = _snappedPos === _candidatePos ? vectorSubtract(_snappedPos, _dsRefW()) : _snapOnAxis(vectorSubtract(_snappedPos, _dsRefW()), worldAxis);   // S1 (v20261129g): a snap never leaves the axis
         }
 
         if (selectedVertexInfo) {
@@ -106506,7 +106904,7 @@
               // Delta from initial plane hit to current plane hit
               totalWorldDelta = vectorSubtract(hitPoint, dragStartPlaneHit);
 
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 // Project delta onto plane axes and snap
                 let amount1 = vectorDot(totalWorldDelta, worldAxis1);
                 let amount2 = vectorDot(totalWorldDelta, worldAxis2);
@@ -106516,10 +106914,10 @@
               }
 
               // Snap to point (post-process) — 2D subjects skip (frame space)
-              if (!subj2D && snapToPoint && _snapTargetCache) {
+              if (!subj2D && Snap.points() && _snapTargetCache) {
                 const _candidatePos = vectorAdd(_dsRefW(), totalWorldDelta);
                 const _snappedPos = trySnapToPoint(_candidatePos, vpMatrix);
-                totalWorldDelta = vectorSubtract(_snappedPos, _dsRefW());
+                totalWorldDelta = _snappedPos === _candidatePos ? vectorSubtract(_snappedPos, _dsRefW()) : _snapOnPlane(vectorSubtract(_snappedPos, _dsRefW()), planeNormal);   // S1 (v20261129g): a snap never leaves the plane
               }
 
               if (selectedVertexInfo) {
@@ -106613,7 +107011,7 @@
 
               let totalWorldDelta = vectorSubtract(hitPoint, dragStartPlaneHit);
 
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 totalWorldDelta = [
                   Math.round(totalWorldDelta[0] / activeWorkplane.gridSize) * activeWorkplane.gridSize,
                   Math.round(totalWorldDelta[1] / activeWorkplane.gridSize) * activeWorkplane.gridSize,
@@ -106621,7 +107019,7 @@
                 ];
               }
 
-              if (!subj2D && snapToPoint && _snapTargetCache) {
+              if (!subj2D && Snap.points() && _snapTargetCache) {
                 const _candidatePos = vectorAdd(_dsRefW(), totalWorldDelta);
                 const _snappedPos = trySnapToPoint(_candidatePos, vpMatrix);
                 totalWorldDelta = vectorSubtract(_snappedPos, _dsRefW());
@@ -106699,18 +107097,18 @@
           : worldPerPixelAt(_dsRefW(), distance);   // v20261128a: = getPixelToWorldFactor(distance) under Orthographic / Oblique (v20261128b: a perspective camera reads the true step)
         let totalMoveAmount = totalDotProduct * pixelToWorld / projectedAxisLength;
 
-        if (activeWorkplane.snapToGrid) {
+        if (Snap.grid()) {
           totalMoveAmount = Math.round(totalMoveAmount / activeWorkplane.gridSize) * activeWorkplane.gridSize;
         }
 
         let totalWorldDelta = vectorScale(worldAxis, totalMoveAmount);
 
         // Snap to point (post-process; 2D skips — frame space)
-        if (!subj2D && pivotSnapToPoint && _snapTargetCache) {
+        if (!subj2D && Snap.points() && _snapTargetCache) {
           const _vpM = matrixMultiply(activeCamera.createProjectionMatrix(), activeCamera.createViewMatrix());
           const _candidatePos = vectorAdd(_dsRefW(), totalWorldDelta);
           const _snappedPos = trySnapToPoint(_candidatePos, _vpM);
-          totalWorldDelta = vectorSubtract(_snappedPos, _dsRefW());
+          totalWorldDelta = _snappedPos === _candidatePos ? vectorSubtract(_snappedPos, _dsRefW()) : _snapOnAxis(vectorSubtract(_snappedPos, _dsRefW()), worldAxis);   // S1 (v20261129g): a snap never leaves the axis
         }
 
         // Convert world delta to local-space pivot delta
@@ -106780,7 +107178,7 @@
 
               let totalWorldDelta = vectorSubtract(hitPoint, dragStartPlaneHit);
 
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 let amount1 = vectorDot(totalWorldDelta, worldAxis1);
                 let amount2 = vectorDot(totalWorldDelta, worldAxis2);
                 amount1 = Math.round(amount1 / activeWorkplane.gridSize) * activeWorkplane.gridSize;
@@ -106788,10 +107186,10 @@
                 totalWorldDelta = vectorAdd(vectorScale(worldAxis1, amount1), vectorScale(worldAxis2, amount2));
               }
 
-              if (!subj2D && pivotSnapToPoint && _snapTargetCache) {
+              if (!subj2D && Snap.points() && _snapTargetCache) {
                 const _candidatePos = vectorAdd(_dsRefW(), totalWorldDelta);
                 const _snappedPos = trySnapToPoint(_candidatePos, vpMatrix);
-                totalWorldDelta = vectorSubtract(_snappedPos, _dsRefW());
+                totalWorldDelta = _snappedPos === _candidatePos ? vectorSubtract(_snappedPos, _dsRefW()) : _snapOnPlane(vectorSubtract(_snappedPos, _dsRefW()), planeNormal);   // S1 (v20261129g): a snap never leaves the plane
               }
 
               // Convert world delta to local pivot delta
@@ -106858,7 +107256,7 @@
 
               let totalWorldDelta = vectorSubtract(hitPoint, dragStartPlaneHit);
 
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 // For free mode with grid snap, snap each component independently
                 totalWorldDelta = [
                   Math.round(totalWorldDelta[0] / activeWorkplane.gridSize) * activeWorkplane.gridSize,
@@ -106867,7 +107265,7 @@
                 ];
               }
 
-              if (!subj2D && pivotSnapToPoint && _snapTargetCache) {
+              if (!subj2D && Snap.points() && _snapTargetCache) {
                 const _candidatePos = vectorAdd(_dsRefW(), totalWorldDelta);
                 const _snappedPos = trySnapToPoint(_candidatePos, vpMatrix);
                 totalWorldDelta = vectorSubtract(_snappedPos, _dsRefW());
@@ -107055,7 +107453,7 @@
             const t = vectorSubtract(planePoint, ray.origin).reduce((sum, v, i) => sum + v * planeNormal[i], 0) / denom;
             if (t >= 0) {
               let hitPoint = vectorAdd(ray.origin, vectorScale(ray.direction, t));
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 const basis = getGridBasis();
                 hitPoint = snapPointToPlaneLocal(hitPoint, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
               }
@@ -107211,7 +107609,7 @@
             const t = vectorSubtract(planePoint, ray.origin).reduce((sum, v, i) => sum + v * planeNormal[i], 0) / denom;
             if (t >= 0) {
               let hitPoint = vectorAdd(ray.origin, vectorScale(ray.direction, t));
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 const basis = getGridBasis();
                 hitPoint = snapPointToPlaneLocal(hitPoint, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
               }
@@ -107386,7 +107784,7 @@
             const t = vectorSubtract(planePoint, ray.origin).reduce((sum, v, i) => sum + v * planeNormal[i], 0) / denom;
             if (t >= 0) {
               let hitPoint = vectorAdd(ray.origin, vectorScale(ray.direction, t));
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 const basis = getGridBasis();
                 hitPoint = snapPointToPlaneLocal(hitPoint, planePoint, basis.u, basis.v, activeWorkplane.gridSize);
               }
@@ -107465,7 +107863,7 @@
           if (tS >= 0) {
             let hit = vectorAdd(rayS.origin, vectorScale(rayS.direction, tS));
             const { u, v } = getGridBasis();
-            if (activeWorkplane.snapToGrid) hit = snapPointToPlaneLocal(hit, wpS.point, u, v, activeWorkplane.gridSize);
+            if (Snap.grid()) hit = snapPointToPlaneLocal(hit, wpS.point, u, v, activeWorkplane.gridSize);
             hit = _creationSnap(hit, vpS, wpS.point, wpS.normal, pendingPolygon);   // (v20261030x) Snap to Point
             const radius = vectorLength(vectorSubtract(hit, dragStartPoint));
             pendingPolygon.position = [...dragStartPoint];
@@ -107513,7 +107911,7 @@
             if (t >= 0) {
               let hitPoint = vectorAdd(ray.origin, vectorScale(ray.direction, t));
               const { u, v } = getGridBasis();
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 hitPoint = snapPointToPlaneLocal(hitPoint, workingPlane.point, u, v, activeWorkplane.gridSize);
               }
               hitPoint = _creationSnap(hitPoint, vpMatrix, workingPlane.point, workingPlane.normal, pendingPolygon);   // (v20261030x) Snap to Point
@@ -107580,7 +107978,7 @@
             const t = vectorSubtract(planePoint, ray.origin).reduce((sum, v, i) => sum + v * planeNormal[i], 0) / denom;
             if (t >= 0) {
               let hitPoint = vectorAdd(ray.origin, vectorScale(ray.direction, t));
-              if (activeWorkplane.snapToGrid) {
+              if (Snap.grid()) {
                 const basis = getGridBasis();
                 hitPoint = snapPointToPlaneLocal(hitPoint, workingPlane.point, basis.u, basis.v, activeWorkplane.gridSize);
               }
@@ -107787,7 +108185,7 @@
 
         let newWorldPosition = vectorAdd(subjectPosition, totalWorldDelta);
 
-        if (!subj2D && activeWorkplane.snapToGrid) {
+        if (!subj2D && Snap.grid()) {
           const workingPlane = getWorkingPlane();
           const basis = getGridBasis();
           newWorldPosition = snapPointToPlaneLocal(newWorldPosition, workingPlane.point, basis.u, basis.v, activeWorkplane.gridSize);
@@ -107798,9 +108196,12 @@
 
         // Snap to point (post-process; 2D skips — frame space can't be
         // compared through the camera projection)
-        if (!subj2D && snapToPoint && _snapTargetCache) {
+        if (!subj2D && Snap.points() && _snapTargetCache) {
           const _vpM = matrixMultiply(activeCamera.createProjectionMatrix(), activeCamera.createViewMatrix());
-          newWorldPosition = trySnapToPoint(newWorldPosition, _vpM);
+          // S0 (v20261129g): an object drag snaps the point it is HELD by (_snapFromOff); no snap = the position untouched (not off - off)
+          const _off = (!selectedVertexInfo && _snapFromOff) ? _snapFromOff : null, _cand = _off ? vectorAdd(newWorldPosition, _off) : newWorldPosition;
+          const _snapped = trySnapToPoint(_cand, _vpM);
+          if (_snapped !== _cand) newWorldPosition = _off ? vectorSubtract(_snapped, _off) : _snapped;
           totalWorldDelta = vectorSubtract(newWorldPosition, subjectPosition);
         }
 
@@ -107897,7 +108298,7 @@
         let newWorldPosition = vectorAdd(startPosition, totalWorldDelta);
 
         // Snap to point (post-process)
-        if (snapToPoint && _snapTargetCache) {
+        if (Snap.points() && _snapTargetCache) {
           const _vpM = matrixMultiply(activeCamera.createProjectionMatrix(), activeCamera.createViewMatrix());
           newWorldPosition = trySnapToPoint(newWorldPosition, _vpM);
           totalWorldDelta = vectorSubtract(newWorldPosition, startPosition);
@@ -107972,7 +108373,7 @@
       _dragFrozenDepthAxis = null;
       // Clear snap cache on drag end
       const _hadSnapIndicator = _snapIndicatorTarget !== null;
-      _snapTargetCache = null;
+      _snapTargetCache = null; _snapFromOff = null; _snapGuideLines = null;   // S0 (v20261129g): the held point is the gesture's
       _snapIndicatorTarget = null;
       if (_hadSnapIndicator) requestRender();
       // Camera-pending click detection: if drag was tiny, treat as object click
@@ -110438,6 +110839,9 @@
         { id: 'showPhoto', label: 'Show Photo', keys: '⌥P', key: { code: 'KeyP', alt: true }, group: 'app', menuOnly: true, checked: () => { const bp = CameraMatch.backplateOf(activeCamera); return !!bp && bp.show !== false; }, when: () => !!CameraMatch.backplateOf(activeCamera), reason: 'The active camera has no photo', run: () => toggleCameraPhotoShow(activeCamera) },   // CAMERA-MATCH (v20261114s): Opt+P - by code (a Mac's Option+P types a pi); listed only while the active camera has a photo
         { id: 'outlineView', label: () => outlineView ? 'Preview' : 'Outline', keys: _outlineKeys, key: null, group: 'app', when: () => true, run: () => setOutlineView(!outlineView) },   // OUTLINE-VIEW (v20261123z): key null = display only, the capture-phase listener owns Cmd+Y
         { id: 'guides', label: () => showGuides ? 'Hide Guides' : 'Show Guides', keys: 'Tab', key: null, group: 'app', when: () => true, run: () => { showGuides = !showGuides; _saveToolPrefs(); requestRender(); } },
+        // SNAPPING (v20261129e, PLAN-snapping-panel-261129 S3): the master, from anywhere. ; by code (Semicolon) - the one key no tool, view or
+        // drag modifier holds (the audit is in the changelog); the Snapping tab's first row is the same flag through the same writer
+        { id: 'snapToggle', label: () => Snap.get('master') ? 'Snapping Off' : 'Snapping On', keys: ';', key: { code: 'Semicolon', norepeat: true }, group: 'app', when: () => true, run: () => Snap.set('master', !Snap.get('master')) },
         { id: 'help', label: 'Keyboard Shortcuts', keys: '?', key: null, group: 'app', when: () => true, run: () => toggleHelpWindow() },
         // P-V6 (v20261104e): Save's key text was written in two hands - a table entry now, for retitle (the Cmd+S case of onKeyDown stays; in no menu)
         { id: 'save', label: 'Save', keys: '⌘S', key: null, group: 'app', when: () => true, run: () => saveSceneToStorage({ announce: true }) },
@@ -110456,7 +110860,7 @@
       // (openMenu): Enter right after a right-click must not undo.
       OBJECT_ITEMS: ['#Edit', 'undo', 'redo', '-', 'copy', 'copyObject', 'pasteObject', 'duplicate', 'delete', '-', 'copyAppearance', 'pasteAppearance', '-', '#Select', 'selectAll', 'deselect', '-', '#Group', 'group', 'ungroup', 'boolean', '-', '#Arrange', 'forward', 'backward', 'toFront', 'toBack', '-', '#Object', 'toggleHide', 'toggleLock', 'rename', 'editPoints', 'selectChild', '-', '#View', 'frameSel', 'lookAt', 'zoomIn', 'zoomOut', '-', '#Workplane', 'wpFromSel', 'wpOffSel'],
       TREE_ITEMS: ['#Edit', 'undo', 'redo', '-', 'copy', 'copyObject', 'pasteObject', 'duplicate', 'delete', '-', 'copyAppearance', 'pasteAppearance', '-', '#Group', 'group', 'ungroup', 'boolean', '-', '#Arrange', 'forward', 'backward', 'toFront', 'toBack', '-', '#Object', 'toggleHide', 'toggleLock', 'rename', 'editPoints', '-', '#View', 'frameSel', 'lookAt', 'zoomIn', 'zoomOut', '-', '#Workplane', 'wpFromSel', 'wpOffSel'],
-      PAPER_ITEMS: ['#Edit', 'undo', 'redo', '-', 'paste', 'copyObject', 'pasteObject', 'copyView', '-', '#Select', 'selectAll', 'deselect', '-', '#View', 'viewFront', 'viewSide', 'viewTop', 'viewInvert', 'viewFace', 'projPersp', 'projOrtho', 'projOblique', 'projOnePoint', 'projTwoPoint', 'viewReset', 'frameAll', 'frameSel', 'lookAt', 'zoomIn', 'zoomOut', '-', '#Workplane', 'wpXY', 'wpXZ', 'wpYZ', 'wpFromCam', 'wpFromSel', 'wpOffSel', '-', '#Display', 'outlineView', 'guides', 'showPhoto', 'help'],
+      PAPER_ITEMS: ['#Edit', 'undo', 'redo', '-', 'paste', 'copyObject', 'pasteObject', 'copyView', '-', '#Select', 'selectAll', 'deselect', '-', '#View', 'viewFront', 'viewSide', 'viewTop', 'viewInvert', 'viewFace', 'projPersp', 'projOrtho', 'projOblique', 'projOnePoint', 'projTwoPoint', 'viewReset', 'frameAll', 'frameSel', 'lookAt', 'zoomIn', 'zoomOut', '-', '#Workplane', 'wpXY', 'wpXZ', 'wpYZ', 'wpFromCam', 'wpFromSel', 'wpOffSel', '-', '#Display', 'outlineView', 'guides', 'snapToggle', 'showPhoto', 'help'],
       _menuEl() { return document.getElementById('contextMenu'); },
       isMenuOpen() { const el = this._menuEl(); return !!(el && !el.hidden); },
       _hot(b) { const el = this._menuEl(); if (el) el.querySelectorAll('button').forEach(x => x.classList.toggle('hot', x === b)); },
@@ -110602,6 +111006,7 @@
           // `native` (v20261113a, Cmd+V): the key is the browser's - not run, not prevented; its paste event is the act
           // (and the refusal: the window paste listener reads enabled('paste')). The caller returns without preventDefault.
           if (c.native) return 'native';
+          if (k.norepeat && ev.repeat) return true;   // `norepeat` (v20261129f): a TOGGLE held down runs once - the auto-repeat is consumed, not run (; blinked the master)
           if (!this.run(c.id)) this.sayRefusal(c.id);   // a pending creation refuses in run() (enabled: _pendingRefuses), the key is consumed either way - and SAYS why (v20261113l)
           return true;
         }
@@ -114628,7 +115033,7 @@
           workplane: typeof restrictToWorkplane !== 'undefined' && !!restrictToWorkplane,
           freePlane: (FreeDragPlane.enabled && FreeDragPlane.current) ? FreeDragPlane.current : null,   // the frozen decision, once S1 makes the drags follow it
           is2D: typeof isIn2DMode === 'function' && isIn2DMode(obj),
-          snapped: typeof _snapIndicatorTarget !== 'undefined' && !!_snapIndicatorTarget && typeof snapToPoint !== 'undefined' && !!snapToPoint
+          snapped: typeof _snapIndicatorTarget !== 'undefined' && !!_snapIndicatorTarget && Snap.points()
         });
       },
       // PURE. {tag, kind: 'plane'|'axis'|'depth'|'frame', plane?, axis?, frame}
@@ -115224,6 +115629,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
       window.addEventListener('blur', () => _resetHeldKeys());   // T3 (v20261114c)
       for (const t of ['keydown', 'keyup']) window.addEventListener(t, (e) => _pinchModsRead(e), true);   // v20261114l: Safari's pinch modifiers
       document.addEventListener('visibilitychange', () => { if (document.hidden) _resetHeldKeys(); });
+      svg.addEventListener('mousedown', (e) => Snap.hold(e, 'down'), true);   // SNAPPING (v20261129e): Cmd / Ctrl held suspends snapping - before the tools read it
       svg.addEventListener('mousedown', onMouseDown);
       // CONTEXT MENU (v20261102b, PLAN-standard-verbs S2): the right button on the paper. ALWAYS prevented (the browser's menu never
       // opens over the paper); no menu while a Camera Match session owns the button, while a shape or pen creation is pending, or
@@ -115287,8 +115693,10 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
       svg.addEventListener('mouseleave', () => { if (hoverDrillEnabled && !Commands.isMenuOpen()) setHoveredObject(null); });
       svg.addEventListener('dblclick', (e) => _onCanvasDblClick(e));
       { const tree = document.getElementById('sceneTree'); if (tree) tree.addEventListener('contextmenu', (e) => { e.preventDefault(); Commands.openMenu(e.clientX, e.clientY, Commands.PAPER_ITEMS, {}); }); }   // the EMPTY part of the list: the paper menu (the rows stop their own)
+      svg.addEventListener('mousemove', (e) => Snap.hold(e, 'move'), true);   // SNAPPING (v20261129e)
       svg.addEventListener('mousemove', onMouseMove);
       svg.addEventListener('mouseup', onMouseUp);
+      svg.addEventListener('mouseup', (e) => Snap.hold(e, 'up'));   // after onMouseUp: the gesture is over, nothing is suspended
       // A RELEASE ANYWHERE ENDS A CANVAS DRAG (v20260914k). mouseup was bound on
       // the svg only, so a drag released over a side panel, the timeline, the
       // subwindow or outside the browser stayed armed: dragMode kept its value,
@@ -115958,11 +116366,22 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
         { key: 'scalePivotMode', id: 'scalePivotModeSelect', get: () => scalePivotMode },
         { key: 'shearPivotMode', id: 'shearPivotModeSelect', get: () => shearPivotMode },
         { key: 'restrictToWorkplane', id: 'restrictToWorkplaneCb', get: () => restrictToWorkplane },
-        { key: 'snapToPoint', id: 'snapToPointCb', also: 'penSnapToPointCb', get: () => snapToPoint },
-        { key: 'snapTargetPoints', id: 'snapTargetPointsCb', also: 'penSnapTargetPointsCb', get: () => !!snapToPointTargets.points },
-        { key: 'snapTargetEdges', id: 'snapTargetEdgesCb', also: 'penSnapTargetEdgesCb', get: () => !!snapToPointTargets.edges },
-        { key: 'snapTargetBBox', id: 'snapTargetBBoxCb', also: 'penSnapTargetBBoxCb', get: () => !!snapToPointTargets.bbox },
-        { key: 'pivotSnapToPoint', id: 'pivotSnapToPointCb', get: () => pivotSnapToPoint },
+        // SNAPPING (v20261129d): the Snapping panel's rows (pivotSnapToPoint is read no more since v20261129f - its row is gone). The old point keys are still
+        // WRITTEN, derived, so an older build reading the record snaps the same; they are never applied - a record without the new keys is
+        // turned into them by Snap.migratePrefs at load (the old Snap to Point was the targets' master).
+        { key: 'snapMaster', id: 'snapMasterCb', get: () => Snap.get('master') },
+        { key: 'snapAnchors', id: 'snapAnchorsCb', get: () => Snap.get('anchors') },
+        { key: 'snapOrigins', id: 'snapOriginsCb', get: () => Snap.get('origins') },
+        { key: 'snapEdges', id: 'snapEdgesCb', get: () => Snap.get('edges') },
+        { key: 'snapBBox', id: 'snapBBoxCb', get: () => Snap.get('bbox') },
+        { key: 'snapOnEdges', id: 'snapOnEdgesCb', get: () => Snap.get('onEdges') },
+        { key: 'snapInter', id: 'snapInterCb', get: () => Snap.get('inter') },   // (v20261129h) Intersections
+        { key: 'snapGuides', id: 'snapGuidesCb', get: () => Snap.get('guides') },   // (v20261129i) Smart Guides
+        { key: 'snapGen', id: 'snapGenCb', get: () => Snap.get('gen') },   // (v20261129j) Generated Geometry - absent = on (the boot state)
+        { key: 'snapToPoint', get: () => Snap.get('anchors') || Snap.get('origins') || Snap.get('edges') || Snap.get('bbox'), set: () => { } },
+        { key: 'snapTargetPoints', get: () => Snap.get('anchors') || Snap.get('origins'), set: () => { } },
+        { key: 'snapTargetEdges', get: () => Snap.get('edges'), set: () => { } },
+        { key: 'snapTargetBBox', get: () => Snap.get('bbox'), set: () => { } },
         { key: 'marqueeIntersect', id: 'marqueeIntersectCb' },
         { key: 'marqueeMultiObj', id: 'marqueeMultiObjCb' },
         { key: 'polygonSides', id: 'polygonSidesInput', get: () => polygonSides },
@@ -116010,7 +116429,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
         } finally { _tpApplying = false; }
       };
       { let rec = null; try { rec = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}').toolPrefs || null; } catch (e) { }
-        if (rec) _toolPrefsApply(rec, { openSections: rec.openSections });   // the two tabs are opened by their own bars' init (objTab above, leftTab in initLeftTabs)
+        if (rec) _toolPrefsApply(Snap.migratePrefs(rec), { openSections: rec.openSections });   // (v20261129d) the old snap keys -> the Snapping panel's   // the two tabs are opened by their own bars' init (objTab above, leftTab in initLeftTabs)
         for (const t of TOOL_PREFS) for (const id of [t.id, t.also]) { const el = id && document.getElementById(id); if (el) el.addEventListener('change', () => _toolPrefsSave()); }
         _saveToolPrefs = _toolPrefsSave; }   // written on a CHANGE only: a visit that changed nothing stores nothing, so a later release's new default reaches it
       const _toolPrefsReset = () => _toolPrefsApply(_tpDefaults, _tpLayoutDefault);   // Reset Settings (the record went with the blob)

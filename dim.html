@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- dim v20261130zy -->
+<!-- dim v20261201y -->
 
 <!--
   MIT License
@@ -334,6 +334,7 @@
          different values and are deliberately NOT tokenized into one. */
       --radius-chip: 2px;
       --radius-btn: 8px;
+      --radius-slider: 6px;   /* (v20261130zzc, the owner: "a little bit rounder") the slider row - between the chip and the button */
       --radius-pill: 999px;   /* (v20261130zl, PLAN-panel-consistency B8) fully round at any height: the switch track, the snap chip */
       /* v20261122f NO SHADOWS (owner: "I like the non-shadow look"). The nine shadow tokens hold no blur any more: a panel has its own
          border and nothing else (none); what floats over other things wears the one line as a ring (float, modal, drag, knob) or as a top
@@ -484,6 +485,8 @@
       --knob: white;
       --knob-shadow: 0 0 0 1px var(--line-one);
       --slider-fill: rgba(0, 0, 0, 0.06);
+      --slider-on-dark: #fff; --slider-on-light: rgba(0, 0, 0, 0.85);   /* (v20261201b) the label and the number over a band in the object's own colour: by the band's lightness, not the theme's */
+      --slider-ink: #000;   /* (v20261130zzc) the slider row's band is this ink at 3 % (value 0) to 14 % (value 1) - .slider-fill::before; --slider-fill stays the fallback */
       --kern-gap-tint: rgba(0, 0, 0, 0.07);
       --flash-ok: #e0ffe0;
       /* lines, tints and shadows that were not part of the v20260905c ramps */
@@ -656,6 +659,7 @@
       --ink-on-spin: #1e1e1e;
       --knob: #ddd;
       --slider-fill: rgba(255, 255, 255, 0.08);
+      --slider-ink: #fff;
       --kern-gap-tint: rgba(255, 255, 255, 0.1);
       --flash-ok: color-mix(in srgb, #2f8f4e 25%, var(--bg-app));
       --line-strong: rgba(255, 255, 255, 0.4);
@@ -2000,6 +2004,22 @@
       padding: 0 10px 10px;
     }
 
+    /* THE OBJECT'S TAB ROW RUNS EDGE TO EDGE (v20261201r, PLAN-small-polish-261201 B6; the owner, 2026-12-01: "There are two types of tab in our
+       app, the top left setting tab, that the line goes to the panels edge to edge, and the tab for the selected object that has a margin
+       on both ends. Can you remove the margins and make the look streamlined?"). The section's body held the 10 px side inset, and the
+       tab bar (#selectedObjectTabBar) and the content scroller (#selectedObjectContent) both sat inside it: the four tabs and the line
+       under them stopped 10 px short of each edge (#leftTabBar spans its panel). The inset moves INTO the scroller: the bar spans the
+       panel, every row of the content stays where it was (the scroller's bar is hidden, scrollbar-width none), and a control's ring at
+       the content's edge has the 10 px inside the scroller now. Rules of their own after the house rule. */
+    #rightPanelContainer>#selectedObjectSection>.collapsible-body {
+      padding-left: 0;
+      padding-right: 0;
+    }
+    #selectedObjectContent {
+      padding-left: 10px;
+      padding-right: 10px;
+    }
+
     /* Right-panel headers: the panel's own ground, the title and icon in the accent ink since v20261117y (the bold-label grey v20261115zd - zf; --bar-*), no ::before */
     #rightPanelContainer .ui-header::before {
       display: none;
@@ -2297,10 +2317,34 @@
     /* v20261127q: the Vanishing Point header, the first child of its block (inside it, so it hides with the rows) */
     #vpSettingsContainer > .ui-header-small:first-child,
     /* v20261129b: the Oblique header, the first child of its block (moved beside the Vanishing Point block) */
-    #obliqueSettingsContainer > .ui-header-small:first-child {
+    #obliqueSettingsContainer > .ui-header-small:first-child,
+    /* v20261201p: the Kept Copy header, the first child of its block (the Data tab, shown only while a copy exists) */
+    #keptCopyContainer > .ui-header-small:first-child,
+    /* v20261201y (PLAN-small-polish-261201 C5, the owner: two lines above Align, Flatten Path and Adjust Pivot): a header that is not a first child
+       draws its own divider, so an <hr class="ui-hr"> before it was a SECOND line 11 px above it - four places (Align, Flatten Path, Adjust
+       Pivot in the V / A drawer; Scene in the Light panel). The four <hr> are gone; the Align header is now the first child of #alignSection
+       (inside it, so it hides with the block) and takes its divider here, as the blocks above. */
+    #alignSection > .ui-header-small:first-child {
       margin-top: 10px;
       padding-top: 8px;
       border-top: 1px solid var(--border-light);
+    }
+
+    /* THE HEADERS ON WHOLE PIXELS (v20261201l, PLAN-small-polish-261201 B2 / plan 5 L2). The house's * { text-box: trim-both cap alphabetic } trims
+       a line of text to its CAPITALS, so a heading is the font's cap height - 9.86 px at 14 px (the tab title, 13.86 with its padding),
+       7.75 px at 11 px (a section header, 16.75 with its divider) - and every row under one sat on a fractional pixel (501 of 587 rows in
+       the three panels; line-height plays no part under the trim, which is why plan 5's "integer line-height" would have moved nothing).
+       The text keeps its trim; its CONTENT box is given the nearest whole pixel (10, 8), the padding and the divider are already whole.
+       A row moves down by 0.14 / 0.25 px per heading above it in its panel (1.64 px at the foot of the Camera tab, the most). */
+    .tool-panel-label,
+    .ui-header-small {
+      box-sizing: content-box;
+    }
+    .tool-panel-label {
+      height: 10px;
+    }
+    .ui-header-small {
+      height: 8px;
     }
 
     /* UI COMPONENTS */
@@ -2674,6 +2718,7 @@
       position: relative;
       overflow: hidden;
       cursor: ew-resize;
+      border-radius: var(--radius-slider);
     }
 
     .slider-fill::before {
@@ -2684,6 +2729,10 @@
       bottom: 0;
       width: var(--fill, 100%);
       background: var(--slider-fill);
+      /* THE BAND DEEPENS WITH THE VALUE (v20261130zzc; the owner: "the slider color interactively change due to opacity"): --fill is the
+         value as a percentage (every slider row is an opacity, 0 - 1), so the band is --slider-ink at 3 % + 0.11 x --fill: 3 % at 0,
+         8.5 % at a half, 14 % at 1 (it was a flat 6 % / 8 %). The line above is the fallback where color-mix is not known. */
+      background: color-mix(in srgb, var(--slider-ink) calc(3% + var(--fill, 100%) * 0.11), transparent);
       border-radius: inherit;
       pointer-events: none;
       transition: width var(--dur-fast) ease;
@@ -2693,6 +2742,21 @@
       position: relative;
       z-index: 1;
     }
+
+    /* THE BAND IN THE OBJECT'S OWN COLOUR (v20261201b; the owner: "A band in the object's own colour is what you meant"). A row whose value
+       is the opacity of a colour (Fill Opacity, Stroke Opacity) carries that colour in --band (_sliderBand, from updateStylePanel) and the
+       class band-own: the band is the colour AT the opacity it sets - what the row does, shown in the row. The label and the number read in
+       the ink that suits the band they lie on (band-dark / band-light, by the lightness of the colour laid over the panel - _sliderBandInk);
+       a band too close to the panel's own colour to be seen (white at any opacity in light) takes the one line (band-faint). A row with
+       no colour (the fill switched off, Grid, Photo, Reference Image, Raster) keeps the ink band of v20261130zzc. */
+    .slider-fill.band-own::before {
+      background: var(--band);
+      background: color-mix(in srgb, var(--band) var(--fill, 100%), transparent);
+    }
+    .slider-fill.band-faint::before { box-shadow: inset 0 0 0 1px var(--line-one); }
+    /* only where the band's ink is not the theme's own: a dark band in the light theme, a light band in the dark one - elsewhere the text is untouched */
+    :root:not([data-theme="dark"]) .slider-fill.band-dark>label, :root:not([data-theme="dark"]) .slider-fill.band-dark>.slider-fill-value:not(:focus) { color: var(--slider-on-dark); }
+    :root[data-theme="dark"] .slider-fill.band-light>label, :root[data-theme="dark"] .slider-fill.band-light>.slider-fill-value:not(:focus) { color: var(--slider-on-light); }
 
     .slider-fill>label {
       flex: 1 1 var(--label-col);
@@ -3781,6 +3845,14 @@
       margin-right: 3px;
     }
 
+    /* THE LAST TICK OF A ROW ENDS ON THE HOUSE INSET (v20261201j, PLAN-small-polish-261201 B1). The 3 px above keeps a tick off the field
+       that follows it (Fill, Stroke, Draw Points); a tick that ENDS its row (49 of them - Close Path, Z-Sort Children, the modifiers' ticks)
+       stood 3 px short of every other row's last control (21 px from the panel's edge, the 68 .prop-inline ticks 18). Its own rule, after
+       the one it excepts (the v20261201a lesson: never one more :not() inside the house rule). */
+    .style-row > .ui-checkbox:last-child {
+      margin-right: 0;
+    }
+
     /* A COLOUR FIELD STRAIGHT AFTER ITS LABEL SITS RIGHT (v20261121d). A row with a tick is pinned right by the tick's auto margin (above); a row
        without one - the Light tab's five colours, the Light tool's - had nothing to take the slack and sat left of every other value in the panel
        (the owner, 2026-11-21). One auto margin a line: this selector never meets a tick. */
@@ -3887,6 +3959,22 @@
        copy above; only the row margin is local. */
     .style-row input[type="color"].color-fill {
       margin: 0 4px;
+    }
+
+    /* A SWATCH THAT ENDS ITS ROW ENDS ON THE HOUSE INSET (v20261201j, B1): the 4 px right margin left the Fill disc 22 px from the panel's
+       edge and pushed the Stroke bar 4 px INTO the row's padding (14 px; the Stroke row's fields need the room). The two shapes stay as they
+       are (a disc for a fill, a bar for a stroke); their right edges now meet the column every row's last control ends on. Every one of the
+       29 swatches in a .style-row is its row's last child. */
+    .style-row > input[type="color"]:last-child {
+      margin-right: 0;
+    }
+
+    /* A TICK LABEL GIVES 4 PX TO A FULL ROW (v20261201j, B1). Stroke and Draw Points hold a tick, a number, a hex field and a swatch: 247 px
+       in a 243 px row, so the swatch ran 4 px past the inset. The tick label's 8 px margin (--space-sm) is the row's one slack that shows
+       nowhere else: in a row with room the tick's auto margin takes it back (Fill does not move), and a tick that ends its row is not read
+       here. */
+    .style-row > .ui-checkbox-label:has(+ .ui-checkbox:not(:last-child)) {
+      margin-right: 4px;
     }
 
     .color-hex-input {
@@ -4008,6 +4096,30 @@
       white-space: nowrap;
       user-select: none;
       flex-shrink: 0;
+    }
+
+    /* ONE WIDTH FOR THE COLUMN LABELS OF A PAIR (v20261201k, PLAN-small-polish-261201 B2 / plan 5 L6). The two fields of a pair share the row
+       equally (flex 1), but each column label was only as wide as its own word, so the inputs - what a hover tints and the focus ring
+       draws round - were not: Orbit 65.8 / 69.0, Taper 55.4 / 60.3, Shape 55.4 / 51.9 px. Each label carries its partner's word (data-twin,
+       data-twin2 for a third word: the X / Y / Z row, and the Lens row whose second word is FOV or Size), laid under its own text with no
+       height and no ink - the label is as wide as the widest word of the row, and the two inputs match. Rules of their own; the markup
+       carries the twins, nothing is measured. */
+    .xyz-row>.xyz-inputs>.xyz-field>.xyz-col-label[data-twin] {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    .xyz-row>.xyz-inputs>.xyz-field>.xyz-col-label[data-twin]::after {
+      content: attr(data-twin);
+      height: 0;
+      overflow: hidden;
+      visibility: hidden;
+    }
+    .xyz-row>.xyz-inputs>.xyz-field>.xyz-col-label[data-twin2]::before {
+      content: attr(data-twin2);
+      height: 0;
+      overflow: hidden;
+      visibility: hidden;
     }
 
     .xyz-row>.xyz-inputs>.xyz-field>input {
@@ -4195,6 +4307,15 @@
     /* Remove grey band background when only a fill swatch is inside */
     .xyz-row>.xyz-inputs:has(> input[type="color"].color-fill:only-child) {
       background: none;
+    }
+
+    /* A SWATCH ALONE IN A GROUP KEEPS ITS RING (v20261201q; the owner, 2026-12-01: "The circle stroke of Style Background seems thinner and
+       broken than other places"). .xyz-inputs clips (overflow: hidden - its fields' corners); a colour swatch's ring is a box-shadow drawn
+       1 px OUTSIDE its box, and the Scene panel's Background swatch is the one swatch that sits directly in a group: the group is 22 px
+       tall and ends at the swatch's right edge, so the ring was cut on the top, the right and the bottom (only the left arc showed). A
+       group that holds nothing but a swatch has no field corners to clip: it shows what overflows. A rule of its own. */
+    .xyz-row>.xyz-inputs:has(> input[type="color"]:only-child) {
+      overflow: visible;
     }
 
     /* Fill inside xyz-field: circle sized to field height */
@@ -4593,6 +4714,9 @@
     .align-axis { flex: 0 0 14px; text-align: center; font-size: var(--font-size-label); font-weight: 600; color: var(--text-secondary); }
     .align-axis.is-approx { letter-spacing: -1.5px; }   /* ALIGN (v20261104f, A7): "≈X" measured 15 px in the 14 px slot - the approx mark tucked in, the slot kept (DEF-A1's rule: nothing spills under the first button) */
     .align-key { font-size: var(--font-size-small); color: var(--text-muted); padding: 2px var(--row-padding-h); white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; }
+    /* (v20261201l, B2) one line of 10 px text trims to 7.05 px: its content box takes 7 (the nearest whole pixel) so the Align rows under it sit on
+       whole pixels; a reason that wraps (.is-reason) keeps its own height - the rule after this one. */
+    .align-key { box-sizing: content-box; height: 7px; }
     #alignGapsBar .ui-btn-small { display: flex; align-items: center; justify-content: center; gap: 4px; }
     #alignSpacingInput:disabled { opacity: 0.45; cursor: default; }   /* ALIGN (v20261105e): the Spacing field greys with its Gaps bar (the Camera Window's disabled fields' rule, #subWindowBar3) */
     #alignOrientBar .ui-btn-small { padding-left: 4px; padding-right: 4px; font-size: var(--font-size-small); }   /* four words in a 260 px bar (v20261031n) */
@@ -4604,6 +4728,7 @@
     #pathHighlightGroup .travel-line:hover { stroke-width: 2; }
     #pathHighlightGroup .travel-ring, #pathHighlightGroup .travel-key { vector-effect: non-scaling-stroke; }
     #pathHighlightGroup .travel-dot { fill: var(--accent-ink); opacity: .55; pointer-events: none; }
+    #pathHighlightGroup .travel-cut-hint { fill: none; stroke: var(--accent-ink); stroke-width: 1.5; stroke-linecap: butt; pointer-events: none; vector-effect: non-scaling-stroke; }   /* (v20261201h) the Scissors' cut, before the click: DragReadout's slash, MARK_W */
     #pathHighlightGroup .travel-ring { fill: none; stroke: var(--accent-ink); stroke-width: 1.2; pointer-events: none; }
     #pathHighlightGroup .travel-key { fill: none; stroke: var(--accent-ink); stroke-width: 1.2; cursor: move; pointer-events: all; }
     /* (v20261115y, PLAN-motion-path-click-261115) a FILLED square is a selected key (After Effects' cue); the ring says the playhead, so the
@@ -4630,7 +4755,7 @@
        (the primary's row is already bold, .active). Tokens only. */
     #alignGhostGroup path.align-ghost { fill: none; stroke: var(--accent-ink); stroke-opacity: .55; stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }
     #alignGhostGroup path.align-ghost-box { fill: none; stroke: var(--accent-ink); stroke-opacity: .35; stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; pointer-events: none; }
-    .align-key.is-reason { white-space: normal; }
+    .align-key.is-reason { white-space: normal; height: auto; }
     .scene-tree-item.is-key .tree-item-name { color: var(--accent-ink); }
 
 
@@ -6858,6 +6983,11 @@
        a 3 px band). Only a group that HOLDS a number or text field: .xyz-inputs is also a plain layout box (the Scene panel's Background
        swatch stands alone in one). A colour swatch is an input too and takes the line as a ring. These rules are last in the sheet. */
     input[type="number"]:not(:focus):not(.hud-value-input), input[type="text"]:not(:focus):not(.hud-value-input), select, .ui-select { box-shadow: inset 0 0 0 1px var(--line-one); }
+    /* NOT A SLIDER ROW'S NUMBER (v20261130zzc; the rule's own form v20261201a): the ROW is the control and its band marks it (the owner: "the thin
+       border ... is not beautiful. Can you hide it as it did before?"). A rule of its OWN, after the hairline: zzc wrote the exception as one more
+       :not() in the selector above, which raised that selector's weight for EVERY number field and beat the rules that take the line off a field
+       inside a group (.xyz-inputs draws ONE line round its fields) - a11y_probe N7 caught the moved pixels at boot. */
+    input[type="number"].slider-fill-value:not(:focus):not(.hud-value-input) { box-shadow: none; }
     .xyz-inputs input:is([type="number"], [type="text"]):not(:focus) { box-shadow: none; }
     .xyz-inputs:has(input:is([type="number"], [type="text"])) { background: var(--line-one); position: relative; }
     .xyz-inputs:has(input:is([type="number"], [type="text"]))::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 1px var(--line-one); pointer-events: none; z-index: 3; }
@@ -7429,6 +7559,19 @@
           <button id="createTestSceneBtn" title="Load the built-in sample scene with its preset cameras - one undo step, ⌘Z brings the current scene back" data-keytext="⌘Z" class="ui-btn ui-btn-small">Sample Scene</button>
           <button id="clearSceneBtn" title="Remove every object and restore the default cameras, workplane and paper - asks first; one undo step" class="ui-btn ui-btn-small ui-btn-danger">Clear Scene</button>
         </div>
+        <!-- THE KEPT COPY (v20261201p, PLAN-small-polish-261201 B4, the owner's item 3). A saved scene that opened in part, or not at all, is kept
+             whole under dim-scene-broken (_keepBrokenScene, v20261130zz); the notice that says so carries Export the Copy (v20261130zza) - but
+             once another notice replaces it, nothing reached the copy, and nothing removed it (it shares the origin's storage with the slot).
+             Shown only while a copy exists (_keptCopySync). Discard Copy asks first: it cannot be undone. Both buttons are plain - the darker
+             level is a commit's, the danger level Clear Scene's only. The copy is never removed by itself: it may be the only copy of the work. -->
+        <div id="keptCopyContainer" class="hidden">
+          <div class="ui-header-small">Kept Copy</div>
+          <div class="ui-hint" id="keptCopyHint">A saved scene that did not open whole, kept in this browser as it was saved.</div>
+          <div class="prop-row prop-row-plain">
+            <button id="keptCopyExportBtn" title="Download the kept copy as a .json file - the text as it was saved; the copy stays" class="ui-btn ui-btn-small">Export Copy</button>
+            <button id="keptCopyDiscardBtn" title="Remove the kept copy from this browser - asks first; it cannot be undone" class="ui-btn ui-btn-small">Discard Copy</button>
+          </div>
+        </div>
 
 
         <!-- (v20261030zg) the SVG actions above the export switches: with five switch rows the docked tool drawer left
@@ -7652,11 +7795,11 @@
           <label>Orbit</label>
           <div class="xyz-inputs">
             <div class="xyz-field">
-              <span class="xyz-col-label">Az</span>
+              <span class="xyz-col-label" data-twin="El">Az</span>
               <input type="number" id="camAzimuthInput" step="1" />
             </div>
             <div class="xyz-field">
-              <span class="xyz-col-label">El</span>
+              <span class="xyz-col-label" data-twin="Az">El</span>
               <input type="number" id="camElevationInput" step="1" min="-90" max="90" />
             </div>
           </div>
@@ -7673,11 +7816,11 @@
           <label>Shift</label>
           <div class="xyz-inputs">
             <div class="xyz-field">
-              <span class="xyz-col-label">X</span>
+              <span class="xyz-col-label" data-twin="Y">X</span>
               <input type="number" id="camShiftXInput" step="10" value="0" title="Shift: moves the camera's picture on the paper, in px (the paper is 1000 wide); nothing in the picture changes. 2D Mode objects stay. Reset View (0) returns it to 0" />
             </div>
             <div class="xyz-field">
-              <span class="xyz-col-label">Y</span>
+              <span class="xyz-col-label" data-twin="X">Y</span>
               <input type="number" id="camShiftYInput" step="10" value="0" title="Shift: moves the camera's picture on the paper, in px (the paper is 1000 wide); nothing in the picture changes. 2D Mode objects stay. Reset View (0) returns it to 0" />
             </div>
           </div>
@@ -7687,11 +7830,11 @@
           <label>Offset</label>
           <div class="xyz-inputs">
             <div class="xyz-field">
-              <span class="xyz-col-label">Pan</span>
+              <span class="xyz-col-label" data-twin="Tilt">Pan</span>
               <input type="number" id="camPanInput" step="1" />
             </div>
             <div class="xyz-field">
-              <span class="xyz-col-label">Tilt</span>
+              <span class="xyz-col-label" data-twin="Pan">Tilt</span>
               <input type="number" id="camTiltInput" step="1" min="-90" max="90" />
             </div>
           </div>
@@ -7705,11 +7848,11 @@
             <label id="camVanishLabel" title="Where the vanishing point sits on the paper, from its centre (the paper is 1000 wide). Editing it moves the eye; the plane through the target does not move">Vanish</label>
             <div class="xyz-inputs">
               <div class="xyz-field" id="camVanishXField">
-                <span class="xyz-col-label">X</span>
+                <span class="xyz-col-label" data-twin="Y">X</span>
                 <input type="number" id="camVanishXInput" step="10" value="0" title="Where the vanishing point sits on the paper, from its centre (the paper is 1000 wide) - measured from the target's picture, which is the centre while Shift is 0. Editing it moves the eye; the plane through the target does not move" />
               </div>
               <div class="xyz-field">
-                <span class="xyz-col-label">Y</span>
+                <span class="xyz-col-label" data-twin="X">Y</span>
                 <input type="number" id="camVanishYInput" step="10" value="0" title="Where the vanishing point sits on the paper, from its centre (the paper is 1000 wide) - measured from the target's picture, which is the centre while Shift is 0. Editing it moves the eye; the plane through the target does not move" />
               </div>
             </div>
@@ -7743,11 +7886,11 @@
             <label title="The depth axis as the drawing slants it: its angle on the paper and how much of its length is drawn">Depth Axis</label>
             <div class="xyz-inputs">
               <div class="xyz-field">
-                <span class="xyz-col-label">Angle</span>
+                <span class="xyz-col-label" data-twin="Scale">Angle</span>
                 <input type="number" id="camObliqueAngleInput" step="1" value="45" />
               </div>
               <div class="xyz-field">
-                <span class="xyz-col-label">Scale</span>
+                <span class="xyz-col-label" data-twin="Angle">Scale</span>
                 <input type="number" id="camObliqueScaleInput" step="0.1" value="0.5" />
               </div>
             </div>
@@ -7760,11 +7903,11 @@
           <label id="camFovLabelInput">Lens</label>
           <div class="xyz-inputs">
             <div class="xyz-field">
-              <span class="xyz-col-label">Dist</span>
+              <span class="xyz-col-label" data-twin="FOV" data-twin2="Size">Dist</span>
               <input type="number" id="camDistInput" step="1" min="0" />
             </div>
             <div class="xyz-field">
-              <span class="xyz-col-label" id="camFovColLabel">FOV</span>
+              <span class="xyz-col-label" id="camFovColLabel" data-twin="Dist" data-twin2="Size">FOV</span>
               <input type="number" id="camFovInput" step="1" min="1" max="179" />
             </div>
           </div>
@@ -7834,11 +7977,11 @@
           <label>Truck</label>
           <div class="xyz-inputs">
             <div class="xyz-field">
-              <span class="xyz-col-label">X</span>
+              <span class="xyz-col-label" data-twin="Y">X</span>
               <input type="number" id="camTruckInput" step="0.1" />
             </div>
             <div class="xyz-field">
-              <span class="xyz-col-label">Y</span>
+              <span class="xyz-col-label" data-twin="X">Y</span>
               <input type="number" id="camPedestalInput" step="0.1" />
             </div>
           </div>
@@ -8223,11 +8366,11 @@
               <label>Position</label>
               <div class="xyz-inputs">
                 <div class="xyz-field">
-                  <span class="xyz-col-label">X</span>
+                  <span class="xyz-col-label" data-twin="Y">X</span>
                   <input type="number" id="refImagePosX" step="0.1" value="0">
                 </div>
                 <div class="xyz-field">
-                  <span class="xyz-col-label">Y</span>
+                  <span class="xyz-col-label" data-twin="X">Y</span>
                   <input type="number" id="refImagePosY" step="0.1" value="0">
                 </div>
               </div>
@@ -8236,11 +8379,11 @@
               <label>Scale</label>
               <div class="xyz-inputs">
                 <div class="xyz-field">
-                  <span class="xyz-col-label">U</span>
+                  <span class="xyz-col-label" data-twin="V">U</span>
                   <input type="number" id="refImageScaleU" step="0.1" value="10">
                 </div>
                 <div class="xyz-field">
-                  <span class="xyz-col-label">V</span>
+                  <span class="xyz-col-label" data-twin="U">V</span>
                   <input type="number" id="refImageScaleV" step="0.1" value="10">
                 </div>
               </div>
@@ -8648,7 +8791,6 @@
                  Align engine (grep "--- ALIGN") fills (a standing feature since v20261114zc). Under A the
                  header reads Align Anchors and the Extent and Gaps rows hide. Removable by marker sweep. -->
             <div id="alignSection">
-              <hr class="ui-hr" />
               <div class="ui-header-small" id="alignHeader">Align</div>
               <div class="xyz-row">
                 <label for="alignToSelect" title="What the selection aligns to">Align to</label>
@@ -8695,7 +8837,6 @@
             <!-- FLATTEN SECTION. Under V the whole selected path(s); under A
                  (v20260914zzl) the SELECTED VERTICES only - setTool swaps the
                  header text, the buttons and handlers are shared. -->
-            <hr class="ui-hr" />
             <div class="ui-header-small" id="flattenHeader">Flatten Path</div>
             <div class="prop-row">
               <button id="flattenToPlaneBtn" class="ui-btn" title="Project onto the workplane along its normal">To
@@ -8705,7 +8846,6 @@
             </div>
 
             <!-- ADJUST PIVOT SECTION -->
-            <hr class="ui-hr" />
             <div class="ui-header-small">Adjust Pivot</div>
             <div class="prop-row">
               <button id="alignPivotBtn" title="Move the pivot onto the active workplane - the object stays where it is" class="ui-btn">Align
@@ -9706,11 +9846,11 @@
           <label>Center</label>
           <div class="xyz-inputs">
             <div class="xyz-field">
-              <span class="xyz-col-label">U</span>
+              <span class="xyz-col-label" data-twin="V">U</span>
               <input type="number" id="polyCenterX" step="0.01" />
             </div>
             <div class="xyz-field">
-              <span class="xyz-col-label">V</span>
+              <span class="xyz-col-label" data-twin="U">V</span>
               <input type="number" id="polyCenterY" step="0.01" />
             </div>
           </div>
@@ -9727,11 +9867,11 @@
           <label>Radius</label>
           <div class="xyz-inputs">
             <div class="xyz-field">
-              <span class="xyz-col-label">Rx</span>
+              <span class="xyz-col-label" data-twin="Ry">Rx</span>
               <input type="number" id="polyWidth" step="0.01" />
             </div>
             <div class="xyz-field">
-              <span class="xyz-col-label">Ry</span>
+              <span class="xyz-col-label" data-twin="Rx">Ry</span>
               <input type="number" id="polyHeight" step="0.01" />
             </div>
           </div>
@@ -10009,11 +10149,11 @@
                   <label for="frameGuideW">Ratio</label>
                   <div class="xyz-inputs">
                     <div class="xyz-field">
-                      <span class="xyz-col-label">W</span>
+                      <span class="xyz-col-label" data-twin="H">W</span>
                       <input type="number" id="frameGuideW" value="16" step="0.01" min="0.01" title="The custom Frame Guide's width (the ratio W : H; the long side is drawn 960 units)" />
                     </div>
                     <div class="xyz-field">
-                      <span class="xyz-col-label">H</span>
+                      <span class="xyz-col-label" data-twin="W">H</span>
                       <input type="number" id="frameGuideH" value="9" step="0.01" min="0.01" title="The custom Frame Guide's height (the ratio W : H)" />
                     </div>
                   </div>
@@ -10305,7 +10445,6 @@
                     <option value="filter">SVG Filter (browsers)</option>
                   </select>
                 </div>
-                <hr class="ui-hr" />
                 <!-- LIGHT S2 (v20261019e): the scene's ambient light, the floor of every lit face's shade (sceneRender.ambient); P1: in its own Scene group, the same row in the Workplane panel -->
                 <div class="ui-header-small">Scene</div>
                 <div class="xyz-row">
@@ -10617,37 +10756,38 @@
                     <input type="color" id="strokeColorInput" title="Stroke colour" class="color-stroke" />
                   </div>
 
-                  <div class="xyz-row">
-                    <label>Ends</label>
+                  <!-- JOIN AND CAP, A ROW EACH (v20261201c; the owner, 2026-11-30: "The stroke ends and cap row is crowded. Can you separate it?
+                       Since join has optional inputs such as Miter Limits, I think separating it is the way to go"). One row "Ends" held both
+                       selects under two column labels. Join first, its Miter Limit straight under it (shown for the two miter joins only -
+                       v20261030zd; it read "Limit" while it sat under a row that named both), then Cap. Ids and options are unchanged. -->
+                  <div class="xyz-row" id="strokeJoinRow">
+                    <label>Join</label>
                     <div class="xyz-inputs">
-                      <div class="xyz-field">
-                        <span class="xyz-col-label">Join</span>
-                        <select id="strokeLineJoinInput" title="How the stroke turns a corner - miter, round or bevel">
-                          <option value="miter">Miter</option>
-                          <option value="round">Round</option>
-                          <option value="bevel">Bevel</option>
-                          <option value="miter-clip">Miter Clip</option>
-                          <option value="arcs">Arcs</option>
+                      <select id="strokeLineJoinInput" title="How the stroke turns a corner - miter, round or bevel">
+                        <option value="miter">Miter</option>
+                        <option value="round">Round</option>
+                        <option value="bevel">Bevel</option>
+                        <option value="miter-clip">Miter Clip</option>
+                        <option value="arcs">Arcs</option>
                         </select>
-                      </div>
-                      <div class="xyz-field">
-                        <span class="xyz-col-label">Cap</span>
-                        <select id="strokeLineCapInput" title="How the stroke ends - butt, round or square">
-                          <option value="butt">Butt</option>
-                          <option value="round">Round</option>
-                          <option value="square">Square</option>
-                        </select>
-                      </div>
                     </div>
                   </div>
-
-                  <!-- MITER LIMIT (v20261030zd, PLAN-round-trip-fidelity-261030 S6b): the style's stroke-miterlimit, a RATIO
-                       (never scaled with the width); 4 = SVG's default = no key. Its own row (a third field in Ends squeezed
-                       Join / Cap to one letter), shown for the two miter joins only. -->
+                  <!-- MITER LIMIT (v20261030zd, PLAN-round-trip-fidelity-261030 S6b): the style's stroke-miterlimit, a RATIO (never scaled with
+                       the width); 4 = SVG's default = no key. Shown for the two miter joins only. -->
                   <div class="xyz-row" id="strokeMiterLimitField">
-                    <label>Limit</label>
+                    <label>Miter Limit</label>
                     <div class="xyz-inputs">
                       <input type="number" id="strokeMiterLimitInput" min="1" step="1" value="4" title="Miter limit - how far a sharp corner may spike before it is beveled, as a multiple of the stroke width (SVG default 4; Illustrator's 10)" />
+                    </div>
+                  </div>
+                  <div class="xyz-row" id="strokeCapRow">
+                    <label>Cap</label>
+                    <div class="xyz-inputs">
+                      <select id="strokeLineCapInput" title="How the stroke ends - butt, round or square">
+                        <option value="butt">Butt</option>
+                        <option value="round">Round</option>
+                        <option value="square">Square</option>
+                        </select>
                     </div>
                   </div>
 
@@ -10669,12 +10809,20 @@
                        length; 0/100 = untrimmed. Mode (v20260719e): Individual =
                        each subpath by its own length; Sequential = one sweep
                        across all subpaths in draw order (write-on) -->
-                  <div class="style-row" id="strokeTrimRow">
+                  <!-- (v20261201j, B1) the house two-field row (.xyz-row / .xyz-inputs, column labels - as Orbit): as a .style-row with two
+                       .axis-labels the row needed 263 px in 259 and its End field ran 4 px past the panel's inset -->
+                  <div class="xyz-row" id="strokeTrimRow">
                     <label>Trim %</label>
-                    <span class="axis-label">Start</span>
-                    <input type="number" id="strokeTrimStartInput" value="0" min="0" max="100" step="1" />
-                    <span class="axis-label">End</span>
-                    <input type="number" id="strokeTrimEndInput" value="100" min="0" max="100" step="1" />
+                    <div class="xyz-inputs">
+                      <div class="xyz-field">
+                        <span class="xyz-col-label" data-twin="End">Start</span>
+                        <input type="number" id="strokeTrimStartInput" value="0" min="0" max="100" step="1" />
+                      </div>
+                      <div class="xyz-field">
+                        <span class="xyz-col-label" data-twin="Start">End</span>
+                        <input type="number" id="strokeTrimEndInput" value="100" min="0" max="100" step="1" />
+                      </div>
+                    </div>
                   </div>
                   <div class="style-row" id="strokeTrimModeRow">
                     <label>Trim Mode</label>
@@ -10925,11 +11073,11 @@
                       <label title="Scale at the Front cap (the + side of the extrusion axis)">Front</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label">U</span>
+                          <span class="xyz-col-label" data-twin="V">U</span>
                           <input type="number" id="extrudeScaleFrontUInput" value="1.0" step="0.1" />
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label">V</span>
+                          <span class="xyz-col-label" data-twin="U">V</span>
                           <input type="number" id="extrudeScaleFrontVInput" value="1.0" step="0.1" />
                         </div>
                       </div>
@@ -10939,11 +11087,11 @@
                       <label title="Scale at the Back cap (the - side of the extrusion axis)">Back</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label">U</span>
+                          <span class="xyz-col-label" data-twin="V">U</span>
                           <input type="number" id="extrudeScaleBackUInput" value="1.0" step="0.1" />
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label">V</span>
+                          <span class="xyz-col-label" data-twin="U">V</span>
                           <input type="number" id="extrudeScaleBackVInput" value="1.0" step="0.1" />
                         </div>
                       </div>
@@ -10954,7 +11102,7 @@
                       <label>Cap</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label" title="The cap on the + side of the extrusion axis (for a Z extrusion, the side the Front Camera sees)">Front</span>
+                          <span class="xyz-col-label" title="The cap on the + side of the extrusion axis (for a Z extrusion, the side the Front Camera sees)" data-twin="Back">Front</span>
                           <select id="extrudeCapFrontInput" title="Fill: the object's fill. Side: painted with the side colour. None: no cap">
                             <option value="fill">Fill</option>
                             <option value="side">Side</option>
@@ -10962,7 +11110,7 @@
                           </select>
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label" title="The cap on the - side of the extrusion axis">Back</span>
+                          <span class="xyz-col-label" title="The cap on the - side of the extrusion axis" data-twin="Front">Back</span>
                           <select id="extrudeCapBackInput" title="Fill: the object's fill. Side: painted with the side colour. None: no cap">
                             <option value="fill">Fill</option>
                             <option value="side">Side</option>
@@ -11033,11 +11181,11 @@
                         <label title="The Mesh mode&#39;s grid: U cells along the depth, V cells around the profile">Divisions</label>
                         <div class="xyz-inputs">
                           <div class="xyz-field">
-                            <span class="xyz-col-label" title="U divisions (along depth)">U</span>
+                            <span class="xyz-col-label" title="U divisions (along depth)" data-twin="V">U</span>
                             <input type="number" id="extrudeDivisionsUInput" step="1" min="1" value="8" />
                           </div>
                           <div class="xyz-field">
-                            <span class="xyz-col-label" title="V divisions (around profile)">V</span>
+                            <span class="xyz-col-label" title="V divisions (around profile)" data-twin="U">V</span>
                             <input type="number" id="extrudeDivisionsVInput" step="1" min="1" value="8" />
                           </div>
                         </div>
@@ -11192,11 +11340,11 @@
                       <div class="xyz-inputs">
                         <!-- START (v20261018s, owner): where the turn begins, in degrees; Angle stays the span (End = Start + Angle) -->
                         <div class="xyz-field">
-                          <span class="xyz-col-label" title="Start angle in degrees - where the turn begins (the end is Start + Angle)">Start</span>
+                          <span class="xyz-col-label" title="Start angle in degrees - where the turn begins (the end is Start + Angle)" data-twin="Angle">Start</span>
                           <input type="number" id="revolveStartInput" value="0" min="-360" max="360" step="1" title="Start angle in degrees - where the turn begins (the end is Start + Angle)" />
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label" title="The turn's span in degrees (the end is Start + Angle)">Angle</span>
+                          <span class="xyz-col-label" title="The turn's span in degrees (the end is Start + Angle)" data-twin="Start">Angle</span>
                           <input type="number" id="revolveAngleInput" value="360" min="0" max="360" step="1" />
                         </div>
                       </div>
@@ -11213,11 +11361,11 @@
                       <label>Taper</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label" title="Start scale">Start</span>
+                          <span class="xyz-col-label" title="Start scale" data-twin="End">Start</span>
                           <input type="number" id="revolveScaleStartInput" value="1.0" step="0.1" />
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label" title="End scale">End</span>
+                          <span class="xyz-col-label" title="End scale" data-twin="Start">End</span>
                           <input type="number" id="revolveScaleEndInput" value="1.0" step="0.1" />
                         </div>
                       </div>
@@ -11229,7 +11377,7 @@
                       <label>Cap</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label">Start</span>
+                          <span class="xyz-col-label" data-twin="End">Start</span>
                           <select id="revolveCapStartInput" title="Fill: the object's fill. Side: painted with the ribbon colour. None: no cap">
                             <option value="fill">Fill</option>
                             <option value="side">Side</option>
@@ -11237,7 +11385,7 @@
                           </select>
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label">End</span>
+                          <span class="xyz-col-label" data-twin="Start">End</span>
                           <select id="revolveCapEndInput" title="Fill: the object's fill. Side: painted with the ribbon colour. None: no cap">
                             <option value="fill">Fill</option>
                             <option value="side">Side</option>
@@ -11323,11 +11471,11 @@
                         <label title="The Mesh mode&#39;s grid: U cells round the turn, V cells around the profile">Divisions</label>
                         <div class="xyz-inputs">
                           <div class="xyz-field">
-                            <span class="xyz-col-label" title="U divisions (along rail)">U</span>
+                            <span class="xyz-col-label" title="U divisions (along rail)" data-twin="V">U</span>
                             <input type="number" id="revolveDivsUInput" value="16" min="2" step="1" />
                           </div>
                           <div class="xyz-field">
-                            <span class="xyz-col-label" title="V divisions (around profile)">V</span>
+                            <span class="xyz-col-label" title="V divisions (around profile)" data-twin="U">V</span>
                             <input type="number" id="revolveDivsVInput" value="16" min="2" step="1" />
                           </div>
                         </div>
@@ -11449,11 +11597,11 @@
                       <label>Taper</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label" title="Start scale">Start</span>
+                          <span class="xyz-col-label" title="Start scale" data-twin="End">Start</span>
                           <input type="number" id="sweepScaleStartInput" value="1.0" step="0.1" />
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label" title="End scale">End</span>
+                          <span class="xyz-col-label" title="End scale" data-twin="Start">End</span>
                           <input type="number" id="sweepScaleEndInput" value="1.0" step="0.1" />
                         </div>
                       </div>
@@ -11465,7 +11613,7 @@
                       <label>Cap</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label">Start</span>
+                          <span class="xyz-col-label" data-twin="End">Start</span>
                           <select id="sweepCapStartInput" title="Fill: the object's fill. Side: painted with the surface colour. None: no cap">
                             <option value="fill">Fill</option>
                             <option value="side">Side</option>
@@ -11473,7 +11621,7 @@
                           </select>
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label">End</span>
+                          <span class="xyz-col-label" data-twin="Start">End</span>
                           <select id="sweepCapEndInput" title="Fill: the object's fill. Side: painted with the surface colour. None: no cap">
                             <option value="fill">Fill</option>
                             <option value="side">Side</option>
@@ -11557,11 +11705,11 @@
                         <label title="The Mesh mode&#39;s grid: U cells along the rail, V cells around the profile">Divisions</label>
                         <div class="xyz-inputs">
                           <div class="xyz-field">
-                            <span class="xyz-col-label" title="U divisions (along rail)">U</span>
+                            <span class="xyz-col-label" title="U divisions (along rail)" data-twin="V">U</span>
                             <input type="number" id="sweepDivisionsUInput" value="16" min="2" step="1" />
                           </div>
                           <div class="xyz-field">
-                            <span class="xyz-col-label" title="V divisions (around profile)">V</span>
+                            <span class="xyz-col-label" title="V divisions (around profile)" data-twin="U">V</span>
                             <input type="number" id="sweepDivisionsVInput" value="16" min="2" step="1" />
                           </div>
                         </div>
@@ -11715,7 +11863,7 @@
                     <label>Cap</label>
                     <div class="xyz-inputs">
                       <div class="xyz-field">
-                        <span class="xyz-col-label">Start</span>
+                        <span class="xyz-col-label" data-twin="End">Start</span>
                         <select id="loftCapStartInput" title="Fill: the object's fill. Side: painted with the surface colour. None: no cap">
                           <option value="fill">Fill</option>
                           <option value="side">Side</option>
@@ -11723,7 +11871,7 @@
                         </select>
                       </div>
                       <div class="xyz-field">
-                        <span class="xyz-col-label">End</span>
+                        <span class="xyz-col-label" data-twin="Start">End</span>
                         <select id="loftCapEndInput" title="Fill: the object's fill. Side: painted with the surface colour. None: no cap">
                           <option value="fill">Fill</option>
                           <option value="side">Side</option>
@@ -11951,11 +12099,11 @@
                       <label>Scale</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label">U</span>
+                          <span class="xyz-col-label" data-twin="V">U</span>
                           <input type="number" id="splineFlowScaleU" step="0.1" value="1" />
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label">V</span>
+                          <span class="xyz-col-label" data-twin="U">V</span>
                           <input type="number" id="splineFlowScaleV" step="0.1" value="1" />
                         </div>
                       </div>
@@ -11964,11 +12112,11 @@
                       <label>Offset</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label">Target</span>
+                          <span class="xyz-col-label" data-twin="H">Target</span>
                           <input type="number" id="surfaceOffsetInput" step="0.01" value="0.0" />
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label" title="H Offset (distance along the target path)">H</span>
+                          <span class="xyz-col-label" title="H Offset (distance along the target path)" data-twin="Target">H</span>
                           <input type="number" id="surfaceHOffsetInput" step="0.01" value="0.0" />
                         </div>
                       </div>
@@ -12001,11 +12149,11 @@
                       <label>Warp</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label">Bank</span>
+                          <span class="xyz-col-label" data-twin="Twist">Bank</span>
                           <input type="number" id="surfaceBankFactorInput" step="0.1" value="1" />
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label">Twist</span>
+                          <span class="xyz-col-label" data-twin="Bank">Twist</span>
                           <input type="number" id="surfaceTwistInput" step="5" value="0" />
                         </div>
                       </div>
@@ -12014,15 +12162,15 @@
                       <label>Rotation</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label">X</span>
+                          <span class="xyz-col-label" data-twin="Y" data-twin2="Z">X</span>
                           <input type="number" id="splineFlowRotationX" step="1" value="0" />
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label">Y</span>
+                          <span class="xyz-col-label" data-twin="X" data-twin2="Z">Y</span>
                           <input type="number" id="splineFlowRotationY" step="1" value="0" />
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label">Z</span>
+                          <span class="xyz-col-label" data-twin="X" data-twin2="Y">Z</span>
                           <input type="number" id="splineFlowRotation" step="1" value="0" />
                         </div>
                       </div>
@@ -12103,7 +12251,7 @@
                       <label id="lbl-surfaceMappingAxisU">Axis</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label">U</span>
+                          <span class="xyz-col-label" data-twin="V">U</span>
                           <select id="surfaceMappingAxisU" aria-labelledby="lbl-surfaceMappingAxisU">
                             <option value="X">X</option>
                             <option value="Y">Y</option>
@@ -12114,7 +12262,7 @@
                           </select>
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label">V</span>
+                          <span class="xyz-col-label" data-twin="U">V</span>
                           <select id="surfaceMappingAxisV" aria-labelledby="lbl-surfaceMappingAxisU">
                             <option value="X">X</option>
                             <option value="Y" selected>Y</option>
@@ -12130,11 +12278,11 @@
                       <label>Scale</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label">U</span>
+                          <span class="xyz-col-label" data-twin="V">U</span>
                           <input type="number" id="surfaceMappingScaleU" step="0.1" value="1" />
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label">V</span>
+                          <span class="xyz-col-label" data-twin="U">V</span>
                           <input type="number" id="surfaceMappingScaleV" step="0.1" value="1" />
                         </div>
                       </div>
@@ -12143,11 +12291,11 @@
                       <label>Offset</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label">U</span>
+                          <span class="xyz-col-label" data-twin="V">U</span>
                           <input type="number" id="surfaceMappingOffsetU" step="0.01" value="0" />
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label">V</span>
+                          <span class="xyz-col-label" data-twin="U">V</span>
                           <input type="number" id="surfaceMappingOffsetV" step="0.01" value="0" />
                         </div>
                       </div>
@@ -12156,7 +12304,7 @@
                       <label id="lbl-surfaceMappingOverflowModeU">Overflow</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label">U</span>
+                          <span class="xyz-col-label" data-twin="V">U</span>
                           <select id="surfaceMappingOverflowModeU" aria-labelledby="lbl-surfaceMappingOverflowModeU">
                             <option value="none">None</option>
                             <option value="clip">Clip</option>
@@ -12166,7 +12314,7 @@
                           </select>
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label">V</span>
+                          <span class="xyz-col-label" data-twin="U">V</span>
                           <select id="surfaceMappingOverflowModeV" aria-labelledby="lbl-surfaceMappingOverflowModeU">
                             <option value="none">None</option>
                             <option value="clip" selected>Clip</option>
@@ -12327,7 +12475,7 @@
                       <label id="lbl-foldAxisUInput">Axis</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label">U</span>
+                          <span class="xyz-col-label" data-twin="V">U</span>
                           <select id="foldAxisUInput" aria-labelledby="lbl-foldAxisUInput">
                             <option value="X" selected>X</option>
                             <option value="Y">Y</option>
@@ -12338,7 +12486,7 @@
                           </select>
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label">V</span>
+                          <span class="xyz-col-label" data-twin="U">V</span>
                           <select id="foldAxisVInput" aria-labelledby="lbl-foldAxisUInput">
                             <option value="X">X</option>
                             <option value="Y" selected>Y</option>
@@ -12354,11 +12502,11 @@
                       <label>Scale</label>
                       <div class="xyz-inputs">
                         <div class="xyz-field">
-                          <span class="xyz-col-label">U</span>
+                          <span class="xyz-col-label" data-twin="V">U</span>
                           <input type="number" id="foldScaleUInput" step="0.1" value="1" />
                         </div>
                         <div class="xyz-field">
-                          <span class="xyz-col-label">V</span>
+                          <span class="xyz-col-label" data-twin="U">V</span>
                           <input type="number" id="foldScaleVInput" step="0.1" value="1" />
                         </div>
                       </div>
@@ -12595,18 +12743,17 @@
                     </div>
                     <!-- v20260722d: Ends + Dash for the crease stroke (the
                          Style tab's Stroke conventions; Join is omitted — a
-                         crease mark is a single straight segment) -->
+                         crease mark is a single straight segment).
+                         (v20261201m, PLAN-small-polish-261201 B3 item 7) the row reads Cap, in the Style tab's Cap row's form (v20261201c: a label
+                         and one select) - it held a cap only, under a row label "Ends" and a column label "Cap". The row's id is kept. -->
                     <div class="xyz-row" id="foldCreaseEndsRow">
-                      <label id="lbl-foldCreaseCapInput">Ends</label>
+                      <label id="lbl-foldCreaseCapInput">Cap</label>
                       <div class="xyz-inputs">
-                        <div class="xyz-field">
-                          <span class="xyz-col-label">Cap</span>
-                          <select id="foldCreaseCapInput" aria-labelledby="lbl-foldCreaseCapInput">
-                            <option value="butt">Butt</option>
-                            <option value="round">Round</option>
-                            <option value="square">Square</option>
-                          </select>
-                        </div>
+                        <select id="foldCreaseCapInput" aria-labelledby="lbl-foldCreaseCapInput" title="How the crease stroke ends - butt, round or square">
+                          <option value="butt">Butt</option>
+                          <option value="round">Round</option>
+                          <option value="square">Square</option>
+                        </select>
                       </div>
                     </div>
                     <div class="xyz-row" id="foldCreaseDashRow">
@@ -13165,11 +13312,11 @@
           <label>Point</label>
           <div class="xyz-inputs">
             <div class="xyz-field">
-              <span class="xyz-col-label">X</span>
+              <span class="xyz-col-label" data-twin="Y">X</span>
               <input type="number" id="tlCurvePtX" step="0.01" min="0" max="1" value="0.00">
             </div>
             <div class="xyz-field">
-              <span class="xyz-col-label">Y</span>
+              <span class="xyz-col-label" data-twin="X">Y</span>
               <input type="number" id="tlCurvePtY" step="0.01" value="0.00">
             </div>
           </div>
@@ -19017,7 +19164,8 @@
     // deletions, v20261115za). _tlAnimEdit(label), called where that push stood: the earlier drift is committed now as its own entry, and the
     // labelled entry is pushed in a microtask - after the synchronous edit that follows the call, before any other event or frame. A caller
     // must not await between this call and its edit (none does); a DRAG pushes () at its start and (label) at its end instead.
-    const _tlAnimEdit = (label) => { pushAnimUndoState(); queueMicrotask(() => pushAnimUndoState(label)); };
+    let _tlAnimEditHold = false;   // (v20261201e) true while ONE gesture runs several of the timeline's writers: their own _tlAnimEdit calls file nothing - the gesture's did (tlCutMotionPathAt)
+    const _tlAnimEdit = (label) => { if (_tlAnimEditHold) return; pushAnimUndoState(); queueMicrotask(() => pushAnimUndoState(label)); };
 
     // THE COALESCED COMMIT (v20261018b): one function for the ten copies of "diff the before-state against now,
     // push, cap, baseline, clear". `clearRedo` is true for a timer firing and the background-colour pick (a new
@@ -32847,6 +32995,45 @@
       return '#000000'; // Fallback
     };
 
+    // THE SLIDER BAND IN THE OBJECT'S OWN COLOUR (v20261201b) - see .slider-fill.band-own. _sliderBand(row, colour) is the ONE writer of a row's
+    // --band (colour = a hex or rgb() string; null, 'none' or anything else = no colour: the ink band). _sliderBandInk(row) re-reads the row's
+    // --fill and sets the text ink's class from the lightness of the colour laid over the panel at that strength; it is called by the writer
+    // and on every input of the row's range (a drag). Function declarations: updateStylePanel may run before this line.
+    function _sliderBand(row, colour) {
+      if (!row) return;
+      const hex = (typeof colour === 'string' && (/^#[0-9a-f]{6}$/i.test(colour) || /^rgba?\(/.test(colour))) ? rgbToHex(colour) : null;
+      if (!hex) { if (row.dataset.band !== undefined) { delete row.dataset.band; row.style.removeProperty('--band'); row.classList.remove('band-own', 'band-dark', 'band-light', 'band-faint'); } return; }
+      if (row.dataset.band !== hex) { row.dataset.band = hex; row.style.setProperty('--band', hex); row.classList.add('band-own'); }
+      _sliderBandInk(row);
+    }
+    // (v20261201n, PLAN-small-polish-261201 B3 item 8) the Grid Opacity row's band is the grid's own colour (as Fill / Stroke Opacity carry the
+    // paint's): every writer of that row's --fill and of gridColor calls this after it writes. A function declaration: the settings loader runs early.
+    function _gridBand() { _sliderBand(document.getElementById('gridOpacityRow'), gridColor); }
+    // (v20261201o, PLAN-small-polish-261201 B3 item 11) is a paint MIXED across the selection? key 'fill' or 'stroke': true when two of the
+    // selected paths / 3D shapes (the Style rows' census, _syncMixedStyle's set and its _appearanceSourceStyle) carry different colours -
+    // 'none' and absent count as no colour, hex case is ignored. A Mixed paint has no one colour: its Opacity row takes the ink band (the
+    // swatch keeps showing the first object's, as before). A function declaration with a guard: updateStylePanel can run before the consts it
+    // reads exist (boot).
+    function _paintMixed(key) {
+      try {
+        const objs = _cmdSel().filter(o => o && !_isLightObj(o) && (!o.isGroup || _isShape3dObj(o)));
+        if (objs.length < 2) return false;
+        const v = (o) => { const c = (_appearanceSourceStyle(o) || {})[key]; return (typeof c === 'string' && c !== 'none') ? c.trim().toLowerCase() : ''; };
+        const v0 = v(objs[0]); return objs.some(o => v(o) !== v0);
+      } catch (e) { return false; }
+    }
+    function _sliderBandInk(row) {
+      const hex = row && row.dataset.band; if (!hex) return;
+      const a = Math.max(0, Math.min(1, (parseFloat(row.style.getPropertyValue('--fill')) || 0) / 100));
+      const base = document.documentElement.getAttribute('data-theme') === 'dark' ? 42 : 248;   // the panel's ground, near enough for a choice of two inks
+      const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+      const ch = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) * a + base * (1 - a));
+      const L = 0.2126 * lin(ch[0]) + 0.7152 * lin(ch[1]) + 0.0722 * lin(ch[2]), Lb = lin(base);
+      const dark = L < 0.2;   // white ink reads better than the dark ink below this (contrast 4.2 : 1 against white at 0.2)
+      row.classList.toggle('band-dark', dark); row.classList.toggle('band-light', !dark);
+      row.classList.toggle('band-faint', Math.abs(L - Lb) < 0.08 && Math.max(...ch) - Math.min(...ch) < 24);   // no hue and the panel's own lightness: the band would not show
+    }
+
     // --- COLOR PICKER ---
     // =====================================================================
     // THE CUSTOM COLOR PICKER - S0, THE MODEL (PLAN-custom-color-picker,
@@ -44273,14 +44460,17 @@
           const base = y * rowBytes;
           for (let bx = xb0; bx <= xb1; bx++) {
             const byte = base + bx;
-            const both = ca[byte] & cb[byte];
+            let both = ca[byte] & cb[byte];
             if (!both) continue;
-            for (let bit = 0; bit < 8; bit++) {
-              if (!(both & (1 << bit))) continue;
-              const i = (byte << 3) | bit;
+            // (v20261201u, PLAN-small-polish-261201 C1) the SET bits only, lowest first - the order the 0..7 loop met them: both & -both is the
+            // lowest set bit, 31 - clz32 its index, ^= clears it. Integer counts over the same texels: the same three numbers by construction.
+            const i0 = byte << 3;
+            do {
+              const low = both & -both; both ^= low;
+              const id = b.id0[i0 | (31 - Math.clz32(low))];
               shared++;
-              if (b.id0[i] === a) na++; else if (b.id0[i] === bId) nb++;
-            }
+              if (id === a) na++; else if (id === bId) nb++;
+            } while (both);
           }
         }
         return { a: na, b: nb, shared };
@@ -74060,20 +74250,25 @@
           }
           const sideScale = ((isRevolveSurface || isExtrudeSurface) ? pp[0] : -pp[0]) * frameScaleU;
           const normalScale = pp[1] * frameScaleV;
-          const localPos = vectorAdd(
-            frame.pos,
-            vectorAdd(
-              vectorScale(frame.side, sideScale),
-              vectorScale(frame.normal, normalScale)
-            )
-          );
+          // (v20261201t, PLAN-small-polish-261201 C1; PLAN-render-hot-path-261129 D4) WRITTEN OUT, the same operations in the same order: pos + (side * sideScale + normal *
+          // normalScale) was vectorAdd(pos, vectorAdd(vectorScale(side), vectorScale(normal))) - four arrays a point - then transformVertex's
+          // own array and the returned one. One array now. The products and sums are the ones those helpers made (JS never fuses a multiply
+          // into an add), and the matrix rows are transformVertex's expressions to the letter, so every point is the same double.
+          const fS = frame.side, fN = frame.normal, fP = frame.pos;
+          let lx = fP[0] + (fS[0] * sideScale + fN[0] * normalScale), ly = fP[1] + (fS[1] * sideScale + fN[1] * normalScale), lz = fP[2] + (fS[2] * sideScale + fN[2] * normalScale);
           if (pp[2] !== 0) {
             const tangent = vectorNormalize(vectorCross(frame.side, frame.normal));
-            localPos[0] += tangent[0] * pp[2];
-            localPos[1] += tangent[1] * pp[2];
-            localPos[2] += tangent[2] * pp[2];
+            lx += tangent[0] * pp[2];
+            ly += tangent[1] * pp[2];
+            lz += tangent[2] * pp[2];
           }
-          const worldPt = transformVertex(localPos, railWorldMatrix);
+          const M = railWorldMatrix;
+          if (M) {
+            const m0 = M[0], m1 = M[1], m2 = M[2], m3 = M[3];
+            const w = 0 + m3[0] * lx + m3[1] * ly + m3[2] * lz + m3[3] * 1;
+            if (!(Math.abs(w) < 1e-6)) return [(0 + m0[0] * lx + m0[1] * ly + m0[2] * lz + m0[3] * 1) / w, (0 + m1[0] * lx + m1[1] * ly + m1[2] * lz + m1[3] * 1) / w, (0 + m2[0] * lx + m2[1] * ly + m2[2] * lz + m2[3] * 1) / w];
+          }
+          const worldPt = transformVertex([lx, ly, lz], railWorldMatrix);   // no matrix, or w = 0: transformVertex answers null and this throws, as it always did
           return [worldPt[0], worldPt[1], worldPt[2]];
         };
 
@@ -84161,6 +84356,18 @@
           const pt = document.createElementNS(NS, 'title'); pt.textContent = 'Path point (not a keyframe) - drag to move it; ' + (Commands.isMac ? 'Option' : 'Alt') + '-drag pulls handles out, ' + (Commands.isMac ? 'Option' : 'Alt') + '-click removes them; Delete removes the point. With the Pen: Remove Point deletes it, Anchor Point shapes its handles, Scissors makes it a keyframe'; ph.appendChild(pt);
           g.appendChild(ph); g.appendChild(pr);
         }
+        // (v20261201h) THE SCISSORS' HINT (_travelCutHover): a slash across the line at the frame the click would cut - DragReadout.slashEnds
+        // on the line's normal (the slash of a dimension's end, 5 px each way), only where _tlCutPlan plans the cut
+        if (_travelCutHover && String(_travelCutHover.objId) === String(obj.id) && _travelPenMode() === 'cut') {
+          const hf = _travelCutHover.f, plan = _tlCutPlan(obj, hf);
+          const c0 = plan && !plan.why ? scr(tr.at(hf)) : null;
+          if (c0) {
+            const a = scr(tr.at(hf - 0.25)), b = scr(tr.at(hf + 0.25)); let dx = b && a ? b[0] - a[0] : 1, dy = b && a ? b[1] - a[1] : 0; const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
+            const [s0, s1] = DragReadout.slashEnds(c0, [-dy, dx], px(5));
+            const sl = document.createElementNS(NS, 'line'); sl.setAttribute('x1', s0[0].toFixed(3)); sl.setAttribute('y1', s0[1].toFixed(3)); sl.setAttribute('x2', s1[0].toFixed(3)); sl.setAttribute('y2', s1[1].toFixed(3));
+            sl.setAttribute('class', 'travel-cut-hint'); sl.dataset.travelObj = obj.id; sl.dataset.travelCutFrame = hf; g.appendChild(sl);
+          }
+        }
       }
       if (g.childNodes.length) pathHighlightGroup.appendChild(g);
     };
@@ -84236,7 +84443,9 @@
           plan.push({ en, out: A - n[o], inn: C - n[o + 3] }); }
       }
       // (v20261127b) on a stretch with a re-timed point the new point takes the height at which the object reaches it NOW, so the remap keeps its shape
-      let _mNew = null, _dNew = null; if (sp) { const _c = _tlPosCurve(sp), _rm = _tlRemapOf(sp, _c); if (_rm) { const _L1 = (a, b, c2, d, uu) => { const v = 1 - uu; return v * v * v * a + 3 * v * v * uu * b + 3 * v * uu * uu * c2 + uu * uu * uu * d; }; let _sl = 0, _prev = null; for (let q = 0; q <= 64; q++) { const uu = u * q / 64, pt = [0, 4, 8].map(o => _L1(_c.n[cIdx * 12 + o], _c.n[cIdx * 12 + o + 1], _c.n[cIdx * 12 + o + 2], _c.n[cIdx * 12 + o + 3], uu)); if (_prev) _sl += Math.hypot(pt[0] - _prev[0], pt[1] - _prev[1], pt[2] - _prev[2]); _prev = pt; } _mNew = _rm.inv((_c.nodeS[cIdx] + _sl) / _c.L); const _e = 1e-6; _dNew = (_rm.f(Math.min(1, _mNew + _e)) - _rm.f(Math.max(0, _mNew - _e))) / (Math.min(1, _mNew + _e) - Math.max(0, _mNew - _e)); _tlRemapFreeze(objKey, f0, f1); } }   // (v20261127c) the others keep their slopes, the new knot takes the remap's own
+      // (v20261201g, A1) EXACT: the share is the curve's own arc length to (cIdx, u) - the quadrature locate() inverts, not a 64-step chord sum
+      // (that sum carried the 2.4e-4 units an added point moved the object, motion_cut_probe Ca) - and the slope is the remap's own (df).
+      let _mNew = null, _dNew = null; if (sp) { const _c = _tlPosCurve(sp), _rm = _tlRemapOf(sp, _c); if (_rm) { _mNew = _rm.inv(_c.sAt(cIdx, u) / _c.L); _dNew = _rm.df(_mNew); _tlRemapFreeze(objKey, f0, f1); } }   // (v20261127c) the others keep their slopes, the new knot takes the remap's own
       _tlAnimEdit('Add Path Point');
       const set = (k, fld, x) => { if (x) k[fld] = x; else delete k[fld]; };
       for (let i = 0; i < 3; i++) { const p = plan[i], a = ax[i]; if (!p || !a) continue;
@@ -84483,60 +84692,55 @@
       if (H.pull) { if (H.both) H.ks.forEach((k, i) => { if (k) set(k, H.ofld, -v[i]); }); }
       else if (!H.alone) { const ol = Math.hypot(H.o0[0], H.o0[1], H.o0[2]); if (ol > 0 && vl > 1e-12) H.ks.forEach((k, i) => { if (k) set(k, H.ofld, -kv[i] / vl * ol); }); }
     };
-    // A KEY ADDED ON THE PATH (v20261126h, S3; the Pen's click on the line): at frame f, where the object already is - the cubic split by de
-    // Casteljau at that point and the segment's ease split at that time, so the path and every frame's position stay what they were.
-    // Refused, with the reason, where that cannot be exact: a key already there, an axis without a key at one end, the axes on different
-    // curves (Join X Y Z first), a curve of several points or another algorithm, a Shoot On step the frame does not fall on.
-    const tlInsertPosKeyOnPath = (objKey, f) => {
-      const t = animationTimeline.tracks.get(objKey); const no = (why) => { showAppNotice('No key added: ' + why, { kind: 'warn' }); return false; };
-      if (!t) return false;
-      let lead = null; for (const pr of _POS_PROPS) { const kfs = t.get(pr); if (kfs && kfs.length) { if (kfs.some(k => k.frame === f)) return no('there is a Position key at frame ' + f + ' already'); if (!lead) lead = kfs; } }
-      if (!lead) return false;
+    // THE SCISSORS ON THE LINE (v20261201e; the owner, 2026-12-01: "make the scissors tool of the pen tool work on the motion path ... directly
+    // cut a motion path without adding a point ... the speed curve will be split but the animation itself will be same but split").
+    // A cut at frame f of the stretch that holds it: a KEYFRAME where the object already is at that frame, the path's curve split there and
+    // the speed curve divided into the two stretches' own - every frame's position is what it was. A key sits on a whole frame, so the cut
+    // lands at the place of the frame nearest the pointer (never between two frames: that would move the timing).
+    //   It is the two writers the Pen already has, run as ONE entry: tlInsertPathPoint at the place the object holds at f (the stretch's own
+    // evaluation - _tlPosAt's: the speed curve's height at f, through the remap of a re-timed point, located on the chain), then
+    // tlPathPointToKey on that point - which cuts a speed curve of ANY shape (_tlEaseSegs) and shares a remap out. The writer this replaces,
+    // tlInsertPosKeyOnPath (v20261126h - v20261201e; removed v20261201f, source in _bkup/dim_20261201e.html), split a two-handle ease only and
+    // knew no remap: on a re-timed stretch it moved the object 1.8 units (motion_cut_probe's header keeps the three measurements).
+    //   Refused with the reason: a key at f already, f outside a stretch, a Shoot On step that holds a pose across f, a place within 2 % of a
+    // cubic's end (tlInsertPathPoint would move it), and whatever the two writers refuse - then the timeline is put back as it was.
+    // (v20261201h) _tlCutPlan(obj, f): the cut's plan, read without writing - { objKey, f0, f1, cIdx, u } or { why } (the refusal's sentence)
+    // or null (nothing to cut: no object, no frame, no position track). tlCutMotionPathAt runs it; the Scissors' hint on the line draws
+    // only where it plans a cut, so the mark never promises a click that will be refused.
+    const _tlCutPlan = (obj, f) => {
+      if (!obj || f == null) return null;
+      const objKey = tlKeyOf(obj), t = animationTimeline.tracks.get(objKey); if (!t) return null;
+      let lead = null; for (const pr of _POS_PROPS) { const kfs = t.get(pr); if (kfs && kfs.length) { if (kfs.some(k => k.frame === f)) return { why: 'there is a keyframe at frame ' + f + ' already' }; if (!lead) lead = kfs; } }
+      if (!lead) return null;
       let j = -1; for (let i = 0; i < lead.length - 1; i++) if (f > lead[i].frame && f < lead[i + 1].frame) { j = i; break; }
-      if (j < 0) return no('frame ' + f + ' is outside the path');
-      const f0 = lead[j].frame, f1 = lead[j + 1].frame, ax = [];
-      for (let i = 0; i < 3; i++) { const kfs = t.get(_POS_PROPS[i]); if (!kfs || !kfs.length) { ax.push(null); continue; } const q = kfs.findIndex(k => k.frame === f0); if (q < 0 || q >= kfs.length - 1 || kfs[q + 1].frame !== f1) return no('this stretch needs a Position key on every keyed axis at both ends'); ax.push({ k0: kfs[q], k1: kfs[q + 1] }); }
-      const keyed = ax.filter(Boolean), k0 = keyed[0].k0;
-      if (!keyed.every(a => _tlSegSig(a.k0) === _tlSegSig(k0))) return no('the axes have different curves here - Join X Y Z first (right-click the Position segment)');
+      if (j < 0) return { why: 'frame ' + f + ' is outside the path' };
+      const f0 = lead[j].frame, f1 = lead[j + 1].frame, k0 = lead[j];
       const shoot = k0.shootOn >= 2 ? k0.shootOn : 0;
-      if (shoot && (f - f0) % shoot) return no('Shoot on ' + shoot + ' holds a pose across frame ' + f);
-      const tm = (f - f0) / (f1 - f0); let left = null, right = null, em = tm;
-      if (_tlSegKind(k0) !== 'linear') {
-        const pts = _migrateBezierData(k0.cubicBezier);
-        if ((k0.curveAlgorithm || 'bezier') !== 'bezier' || pts.length !== 2) return no('its curve has more than two handles (or is not a Bezier) and cannot be split exactly');
-        const c = [[0, 0], pts[0], pts[1], [1, 1]], L2 = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
-        const X = (u) => { const v = 1 - u; return 3 * v * v * u * c[1][0] + 3 * v * u * u * c[2][0] + u * u * u; };
-        let lo = 0, hi = 1; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (X(m) < tm) lo = m; else hi = m; }
-        const u = (lo + hi) / 2, A = L2(c[0], c[1], u), B = L2(c[1], c[2], u), C = L2(c[2], c[3], u), D = L2(A, B, u), E = L2(B, C, u), Q = L2(D, E, u);
-        em = Q[1];
-        if (Math.abs(em) < 1e-9 || Math.abs(1 - em) < 1e-9) return no('the object does not move on one side of frame ' + f);
-        left = [[A[0] / tm, A[1] / em], [D[0] / tm, D[1] / em]];
-        right = [[(E[0] - tm) / (1 - tm), (E[1] - em) / (1 - em)], [(C[0] - tm) / (1 - tm), (C[1] - em) / (1 - em)]];
+      if (shoot && (f - f0) % shoot) return { why: 'Shoot on ' + shoot + ' holds a pose across frame ' + f };
+      const tt = (f - f0) / (f1 - f0); let e = tt;
+      if (k0.cubicBezier) e = _evaluateCurve(tt, k0.curveAlgorithm || 'bezier', k0.cubicBezier);
+      if (!Number.isFinite(e)) return { why: 'the speed curve has no value at frame ' + f };
+      const sp = _tlPosSpatial(objKey, f0, f1); let cIdx = 0, u = e;
+      if (sp) { const c = _tlPosCurve(sp), rm = _tlRemapOf(sp, c), q = c.locate((rm ? rm.f(e) : e) * c.L); cIdx = q.c; u = q.u; }
+      if (!(u >= 0.02 && u <= 0.98)) return { why: 'the object is too close to a keyframe or a path point at frame ' + f + ' - cut a frame further along' };
+      return { objKey, f0, f1, cIdx, u };
+    };
+    const tlCutMotionPathAt = (obj, f) => {
+      const no = (why) => { showAppNotice('Not cut: ' + why, { kind: 'warn' }); return false; };
+      const plan = _tlCutPlan(obj, f); if (!plan) return false; if (plan.why) return no(plan.why);
+      const { objKey, f0, f1, cIdx, u } = plan;
+      const before = captureAnimationState(), selBefore = _travelPointSel;
+      _tlAnimEdit('Cut Motion Path');
+      let ok = false;
+      _tlAnimEditHold = true;
+      try {
+        const i = tlInsertPathPoint(objKey, f0, f1, cIdx, u);
+        if (i !== false) { _travelPointSel = { objId: obj.id, f0, i }; ok = tlPathPointToKey() === f; }
+      } finally { _tlAnimEditHold = false; }
+      if (!ok) {   // a writer refused (it said why), or the key did not land on f: nothing of the cut stays
+        restoreAnimationState(before); _travelPointSel = selBefore; _tlPathEditDone();
+        return false;
       }
-      const sp = _tlPosSpatial(objKey, f0, f1); let val = [null, null, null], tan = null, cIdx = 0;
-      if (sp) {
-        const c = _tlPosCurve(sp), _q = c.locate(em * c.L), u = _q.u, n = c.n; tan = []; cIdx = _q.c;   // (v20261126j) the chain: cubic cIdx is the one split
-        for (let i = 0; i < 3; i++) { if (!ax[i]) { tan.push(null); continue; } const o = cIdx * 12 + i * 4, L1 = (a, b) => a + (b - a) * u;
-          const A = L1(n[o], n[o + 1]), B = L1(n[o + 1], n[o + 2]), C = L1(n[o + 2], n[o + 3]), D = L1(A, B), E = L1(B, C), Q = L1(D, E);
-          val[i] = Q; tan.push({ so0: A - n[o], si: D - Q, so: E - Q, si1: C - n[o + 3] }); }
-      } else for (let i = 0; i < 3; i++) if (ax[i]) val[i] = ax[i].k0.value + (ax[i].k1.value - ax[i].k0.value) * em;
-      _tlAnimEdit('Add Key on Motion Path');
-      const set = (k, fld, x) => { if (x) k[fld] = x; else delete k[fld]; };
-      _tlViaHold = true; try { for (let i = 0; i < 3; i++) if (ax[i]) tlAddKeyframe(objKey, _POS_PROPS[i], f, val[i]); } finally { _tlViaHold = false; }
-      for (let i = 0; i < 3; i++) { if (!ax[i]) continue; const nk = t.get(_POS_PROPS[i]).find(k => k.frame === f), a = ax[i];
-        nk.value = val[i];
-        if (tan) {
-          // (v20261126j) the path points before the split cubic stay on the left stretch, the rest leave with the new key
-          const all = Array.isArray(a.k0.via) ? a.k0.via : [], lv = all.slice(0, cIdx), rv = all.slice(cIdx);
-          set(cIdx === 0 ? a.k0 : lv[cIdx - 1], 'so', tan[i].so0); set(nk, 'si', tan[i].si); set(nk, 'so', tan[i].so); set(rv.length ? rv[0] : a.k1, 'si', tan[i].si1);
-          if (lv.length) a.k0.via = lv; else delete a.k0.via; if (rv.length) nk.via = rv; else delete nk.via;
-        }
-        if (left) { a.k0.cubicBezier = left.map(p => [...p]); a.k0.curveAlgorithm = 'bezier'; nk.cubicBezier = right.map(p => [...p]); nk.curveAlgorithm = 'bezier'; }
-        else if (Array.isArray(a.k0.cubicBezier)) { nk.cubicBezier = a.k0.cubicBezier.map(p => Array.isArray(p) ? [...p] : p); nk.curveAlgorithm = a.k0.curveAlgorithm || 'bezier'; }
-        if (shoot) nk.shootOn = shoot; }
-      tlSelectedKfs.clear(); for (let i = 0; i < 3; i++) if (ax[i]) tlSelectedKfs.add(_kfKey(objKey, _POS_PROPS[i], f));
-      if (_activeCurveKf) _tlCloseCurveEditor();
-      tlRenderTracks(); tlApplyFrame(animationTimeline.currentFrame); _tlRebaseSessionAfterApply(); requestRender();
       return true;
     };
     const _TRAVEL_DBL_PX = 6;      // the second press of a double-click lands within this of the first (Chrome's own click slop is smaller)
@@ -84598,7 +84802,8 @@
     //   Remove Point             a click on a path point deletes it (a keyframe's square: refused, said - it is removed in time)
     //   Anchor Point             a drag on a path point or a keyframe's square pulls its handles out, a click removes them (Option's
     //                            gestures of the Select tool, with no modifier)
-    //   Scissors                 a click on a path point makes it a keyframe - the animation is cut there (tlPathPointToKey)
+    //   Scissors                 a click on a path point makes it a keyframe - the animation is cut there (tlPathPointToKey);
+    //                            (v20261201e) a click on the bare LINE cuts it at the nearest frame (tlCutMotionPathAt)
     // _travelPenMode() = the mode in force for a press on the path's marks, or null (another tool, or a path being drawn: the Pen's own).
     const _travelPenMode = () => (currentTool === 'pen' && !(activePath && activePath._preCreationSceneState) && !pendingPolygon) ? penMode : null;
     const _travelPressAt = (e) => {
@@ -84700,13 +84905,29 @@
         // (v20261126h, S3) THE PEN on the line: a key added there, the path and the timing unchanged
         // (v20261126j) ... a PATH POINT, not a key (the owner: "different from a keyframe"); the key insert is the line's menu row
         { const _pm = _travelPenMode();   // (v20261127a) Pen and Add Point add; the other three modes have nothing to do on the bare line (swallowed)
-          if (_pm) { if ((_pm === 'draw' || _pm === 'add') && !_lockedRefusal()) tlAddPathPointAt(obj, _travelNearestOnPath(obj, e)); e.preventDefault(); e.stopImmediatePropagation(); return true; } }
+          if (_pm) { if ((_pm === 'draw' || _pm === 'add') && !_lockedRefusal()) tlAddPathPointAt(obj, _travelNearestOnPath(obj, e));
+            else if (_pm === 'cut' && !_lockedRefusal()) tlCutMotionPathAt(obj, _travelNearestFrame(obj, e));   // (v20261201e) the Scissors on the bare line: a keyframe there, the motion as it was
+            e.preventDefault(); e.stopImmediatePropagation(); return true; } }
         _travelFirst = { kind: 'line', objId: obj.id, frame: _travelNearestFrame(obj, e), x: e.clientX, y: e.clientY };
         e.preventDefault(); e.stopImmediatePropagation();
         return true;
       }
       return false;
     };
+    // (v20261201h, A2 of PLAN-small-polish-261201) THE SCISSORS' HINT: with the Pen in Scissors mode and the pointer on the bare line, the place the
+    // cut would make - the frame NEAREST the pointer (_travelNearestFrame, the click's own), not the place under the pointer - is marked
+    // on the line by a slash (DragReadout's measurement end; a round dot is a path's point, and the frame dots are round already).
+    // _travelCutHover = { objId, f } while the pointer is on a line in that mode, else null; _travelDraw draws it only where _tlCutPlan
+    // plans a cut (no mark on a keyframe's frame, on a frame a Shoot On step holds, too near a node). The overlay group never exports
+    // (idsToRemove) and the Camera Subwindow clones the scene group only.
+    let _travelCutHover = null;
+    const _travelCutHoverAt = (e) => {
+      let h = null; const t = e && e.target;
+      if (_travelPenMode() === 'cut' && t && t.classList && t.classList.contains('travel-line')) { const obj = _travelObjOf(t.dataset.travelObj); if (obj) { const f = _travelNearestFrame(obj, e); if (f != null) h = { objId: obj.id, f }; } }
+      const a = _travelCutHover ? _travelCutHover.objId + ':' + _travelCutHover.f : '', b = h ? h.objId + ':' + h.f : '';
+      if (a !== b) { _travelCutHover = h; requestRender(); }
+    };
+    { const _sv = document.getElementById('svgContainer'); if (_sv) { _sv.addEventListener('mousemove', (e) => _travelCutHoverAt(e), { passive: true }); _sv.addEventListener('mouseleave', () => _travelCutHoverAt(null)); } }
     // the sampled frame of obj's path nearest the pointer (the line's press)
     const _travelNearestFrame = (obj, e) => {
       const tr = _tlTravelSamples(obj); if (!tr) return null;
@@ -91411,6 +91632,7 @@
       // stroke/fill of its own — the merge carries the value to descendants.
       strokeOpacityInput.disabled = !hasStroke && !(selectedObject && selectedObject.isGroup);
       document.getElementById('strokeOpacityRow').style.setProperty('--fill', (parseFloat(strokeOpacity) * 100) + '%');
+      _sliderBand(document.getElementById('strokeOpacityRow'), (hasStroke && !_paintMixed('stroke')) ? strokeColor : null);   // (v20261201b) the band in the stroke's own colour; (v20261201o) Mixed = the ink band
 
       // Fill
       const fillColor = styleSource.fill;
@@ -91471,6 +91693,7 @@
       // Group-opacity slice: live for Groups (see stroke-opacity note above).
       fillOpacityInput.disabled = !hasFill && !(selectedObject && selectedObject.isGroup);
       document.getElementById('fillOpacityRow').style.setProperty('--fill', (parseFloat(fillOpacityVal) * 100) + '%');
+      _sliderBand(document.getElementById('fillOpacityRow'), (hasFill && !_paintMixed('fill')) ? fillColor : null);   // (v20261201b) the band in the fill's own colour; (v20261201o) Mixed = the ink band
 
       // Fill Rule
       const fillRuleInput = document.getElementById('fillRuleInput');
@@ -117323,12 +117546,14 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
               gridColor = settings.gridColor;
               const ci = document.getElementById('gridColorInput'); if (ci) ci.value = gridColor;
               const hi = document.getElementById('gridColorHexInput'); if (hi) hi.value = gridColor.slice(1).toUpperCase();
+              _gridBand();
             }
             if (typeof settings.gridOpacity === 'number') {
               gridOpacity = Math.max(0, Math.min(1, settings.gridOpacity));
               const s = document.getElementById('gridOpacitySlider'); if (s) s.value = gridOpacity;
               const n = document.getElementById('gridOpacityInput'); if (n) n.value = gridOpacity;
               const row = document.getElementById('gridOpacityRow'); if (row) row.style.setProperty('--fill', (gridOpacity * 100) + '%');
+              _gridBand();
             }
             if (typeof settings.gridWeight === 'number' && settings.gridWeight > 0) {
               gridWeight = settings.gridWeight;
@@ -117681,6 +117906,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
         gridColorInput.addEventListener('input', (e) => {
           gridColor = e.target.value;
           if (gridColorHexInput) gridColorHexInput.value = gridColor.slice(1).toUpperCase();
+          _gridBand();
           _refreshGrid();
           saveSettings({ gridColor });
         });
@@ -117692,6 +117918,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
           if (hex.length === 6) {
             gridColor = '#' + hex;
             if (gridColorInput) gridColorInput.value = gridColor;
+            _gridBand();
             _refreshGrid();
             saveSettings({ gridColor });
           }
@@ -117700,12 +117927,14 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
       const gridOpacitySlider = document.getElementById('gridOpacitySlider');
       const gridOpacityInput = document.getElementById('gridOpacityInput');
       const gridOpacityRow = document.getElementById('gridOpacityRow');
+      _gridBand();   // (v20261201n) the band in the grid's colour from the first frame (the stored settings, read later, call it again)
       const _applyGridOpacity = (v) => {
         gridOpacity = Math.max(0, Math.min(1, parseFloat(v)));
         if (isNaN(gridOpacity)) gridOpacity = 0;
         if (gridOpacitySlider) gridOpacitySlider.value = gridOpacity;
         if (gridOpacityInput) gridOpacityInput.value = gridOpacity;
         if (gridOpacityRow) gridOpacityRow.style.setProperty('--fill', (gridOpacity * 100) + '%');
+        _gridBand();
         _refreshGrid();
         saveSettings({ gridOpacity });
         // AUTO-KEY (v20260728w): a MANUAL grid-opacity edit records on the
@@ -117953,6 +118182,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
           const _go = document.getElementById('gridOpacitySlider'); if (_go) _go.value = gridOpacity;
           const _goi = document.getElementById('gridOpacityInput'); if (_goi) _goi.value = gridOpacity;
           const _gor = document.getElementById('gridOpacityRow'); if (_gor) _gor.style.setProperty('--fill', '20%');
+          _gridBand();
           const _gw = document.getElementById('gridWeightInput'); if (_gw) _gw.value = gridWeight;
           const _kg = document.getElementById('keepGridOnHideCheckbox'); if (_kg) _kg.checked = false;
           const _kz = document.getElementById('keepGizmoOnHideCheckbox'); if (_kz) _kz.checked = true;
@@ -118127,7 +118357,20 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
           const inner = (bot > top ? bot - top : 0) + (parseFloat(scs.paddingTop) || 0) + (parseFloat(scs.paddingBottom) || 0) + (parseFloat(scs.borderTopWidth) || 0) + (parseFloat(scs.borderBottomWidth) || 0);
           panelNeed = Math.ceil((lbar ? lbar.getBoundingClientRect().height : 0) + inner + (parseFloat(lcs.borderTopWidth) || 0) + (parseFloat(lcs.borderBottomWidth) || 0));
         }
-        if (panelNeed + drawerNeed + GAP <= colH) { lp.classList.remove('dock-shrunk'); root.style.removeProperty('--drawer-max-h'); root.style.removeProperty('--left-panel-max-h'); return; }
+        // HALF THE COLUMN AT MOST (v20261201s, PLAN-small-polish-261201 B7; the owner, 2026-12-01: "the selected tool panel tries to take as much as
+        // height when there is space above when it is on the bottom left, and makes it hard for the user to see the border between the settings
+        // panel. Can you give it a height limit (like half the height) when it is on left bottom?"). A tall tool under a short settings tab
+        // filled the column up to the panel and the two met (dock-shrunk): "it looks as if tool is connected". The drawer's share is its need,
+        // at most half the column (floor); when the panel's content fits above that share with the gap, the column is NOT shared - the panel
+        // keeps its content height, the canvas shows between them and the drawer scrolls inside its half. Only --drawer-max-h is written
+        // (#toolDrawer.docked reads it with or without dock-shrunk). A panel that needs more than that keeps the rule below unchanged (the
+        // 40 % floor, the two meet). Both needs are content heights (L1), never a share read back, so the cap cannot oscillate.
+        const half = Math.floor(colH / 2), drawerShare = Math.min(drawerNeed, half);
+        if (panelNeed + drawerShare + GAP <= colH) {
+          lp.classList.remove('dock-shrunk'); root.style.removeProperty('--left-panel-max-h');
+          if (drawerNeed > half) root.style.setProperty('--drawer-max-h', half + 'px'); else root.style.removeProperty('--drawer-max-h');
+          return;
+        }
         const drawerMax = Math.min(drawerNeed, Math.max(Math.round(colH * 0.4), colH - panelNeed));
         root.style.setProperty('--drawer-max-h', drawerMax + 'px');
         root.style.setProperty('--left-panel-max-h', (colH - drawerMax) + 'px');   // v20261122g: no gap in a shared column (it was colH - drawerMax - GAP: the canvas showed in those 8 px)
@@ -118199,6 +118442,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
 
       // --- Slider-fill drag interaction ---
       document.querySelectorAll('.slider-fill').forEach(row => {
+        { const rg = row.querySelector('input[type="range"]'); if (rg) rg.addEventListener('input', () => _sliderBandInk(row)); }   // (v20261201b) a drag moves the band's strength: its text ink follows
         const rangeInput = row.querySelector('input[type="range"]');
         const valueInput = row.querySelector('.slider-fill-value');
         if (!rangeInput) return;
@@ -118304,7 +118548,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
           _syncTitle();
         } else if (_sceneLoadWhy === 'failed') {
           // the slot is there and could not be read (importScene says so itself when it REFUSES a file); the test scene is no answer to that either
-          showAppNotice('The saved scene could not be read' + (_sceneLoadKept ? ' - a copy of it is kept in this browser' : ''), { kind: 'error', ms: 8000 });
+          showAppNotice('The saved scene could not be read' + (_sceneLoadKept ? ' - a copy of it is kept in this browser' : ''), { kind: 'error', ms: 8000, action: _sceneLoadKept ? _keptCopyAction() : null });   // (v20261130zza)
         }
       });
     }
@@ -118641,11 +118885,52 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
     };
     let _saveWhereSaid = false;   // the first announced save of a session says where it went
     // WHY THE LAST LOAD FROM THE SLOT ANSWERED false (v20261113f): 'none' = nothing saved, 'refused' = importScene refused the data (it said so),
-    // 'failed' = the slot did not parse, or the import threw. On 'refused' and 'failed' the RAW string is copied to SCENE_BROKEN_KEY first: the scene
+    // 'failed' = the slot did not parse, or the import threw. On 'refused' and 'failed' - and on 'ok' with objects left out (v20261130zz) - the RAW string is copied to SCENE_BROKEN_KEY first: the scene
     // that boots instead (the test scene) would be saved over the slot by the next Cmd+S, and the only copy of the work would be gone without a word.
     const SCENE_BROKEN_KEY = 'dim-scene-broken';
     let _sceneLoadWhy = 'none';
-    const _keepBrokenScene = (raw) => { try { localStorage.setItem(SCENE_BROKEN_KEY, raw); return true; } catch (e) { return false; } };
+    const _keepBrokenScene = (raw) => { try { localStorage.setItem(SCENE_BROKEN_KEY, raw); _keptCopySync(); return true; } catch (e) { return false; } };
+    // THE KEPT COPY'S PLACE IN THE DATA TAB (v20261201p, B4): shown exactly while SCENE_BROKEN_KEY holds text. Called by the writer, the discard, at
+    // boot and on a storage event (another tab). A function declaration: _keepBrokenScene can run on the boot load. Storage blocked = no copy.
+    function _keptCopySync() {
+      let has = false; try { has = !!localStorage.getItem('dim-scene-broken'); } catch (e) { has = false; }
+      const c = document.getElementById('keptCopyContainer'); if (c) c.classList.toggle('hidden', !has);
+      return has;
+    }
+    // Discard Copy: asks first (the copy may be the only one of the work), then removes the key - the one remover. Nothing else removes it.
+    const discardKeptScene = async () => {
+      let raw = null; try { raw = localStorage.getItem(SCENE_BROKEN_KEY); } catch (e) { }
+      if (!raw) { _keptCopySync(); return false; }
+      const ok = await showAppConfirm('Discard Kept Copy', 'Remove the kept copy of the saved scene from this browser? It cannot be undone - Export Copy writes it to a file first.', { okLabel: 'Discard' });
+      if (!ok) return false;
+      try { localStorage.removeItem(SCENE_BROKEN_KEY); } catch (e) { }
+      _keptCopySync();
+      showAppNotice('The kept copy was discarded', { ms: 5000 });
+      return true;
+    };
+    // THE KEPT COPY'S ONE READER (v20261130zza; the owner, 2026-11-30: "add an export the copy button"). SCENE_BROKEN_KEY had one writer and no
+    // reader: three notices said "a copy of it is kept in this browser" and only the developer tools could reach it. The notice that says so
+    // now carries a button (showAppNotice's opts.action, as the refused save's Export Scene) that downloads the RAW text, byte for byte as it
+    // was saved - never a re-serialised scene: what could not be read is exactly what must not be lost. The copy STAYS in the browser after
+    // the export (a download can be cancelled); the next kept slot takes its place.
+    const exportKeptScene = () => {
+      let raw = null; try { raw = localStorage.getItem(SCENE_BROKEN_KEY); } catch (e) { }
+      if (!raw) { showAppNotice('No kept copy of a saved scene is in this browser', { kind: 'warn', ms: 6000 }); return false; }
+      let name = ''; try { const d = JSON.parse(raw); if (d && typeof d.fileName === 'string') name = d.fileName.trim(); } catch (e) { }   // a slot that does not parse has no name to give
+      const file = (name || 'Untitled 3D work').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) + ' (kept copy).json';
+      const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = file;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);   // Chrome: the download must have started (exportScene's rule)
+      showAppNotice('The kept copy was written as ' + file + ' - Import Scene opens what dim can read of it', { ms: 8000 });
+      return true;
+    };
+    const _keptCopyAction = () => ({ label: 'Export the Copy', run: () => exportKeptScene(), title: 'Download the kept copy of the saved scene as a .json file - the text as it was saved' });
+    { const _kx = document.getElementById('keptCopyExportBtn'), _kd = document.getElementById('keptCopyDiscardBtn');
+      if (_kx) _kx.addEventListener('click', (e) => { e.preventDefault(); exportKeptScene(); });
+      if (_kd) _kd.addEventListener('click', (e) => { e.preventDefault(); discardKeptScene(); });
+      window.addEventListener('storage', (e) => { if (!e.key || e.key === SCENE_BROKEN_KEY) _keptCopySync(); });
+      _keptCopySync(); }
 
     const loadSceneFromStorage = (undoStep = null) => {   // boot passes nothing (skipUndo); the Reload Saved button passes an undoStep (v20260921zn)
       let saved = null;
@@ -118656,6 +118941,14 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
         const data = JSON.parse(saved);
         if (importScene(data, !undoStep, undoStep) === false) { _sceneLoadWhy = 'refused'; _sceneLoadKept = _keepBrokenScene(saved); return false; }   // skipUndo on the boot load; refused = importScene said why
         _sceneLoadWhy = 'ok';   // (v20261115a, S3) the slot's name is applied inside importScene (data.fileName), in the step
+        // A SLOT OPENED IN PART IS KEPT WHOLE (v20261130zz, PLAN-save-and-crash-safety-261129, the piece C3 left): the scene on screen lacks the
+        // objects that could not be read, and the next Cmd+S (or the autosave) writes it over the slot - the only copy that still held them. The
+        // raw text goes to SCENE_BROKEN_KEY first, as for a refused or unreadable slot, and the warning says so - only when the copy was written
+        // (it shares the origin's 5.24 M chars with the slot). A mended number (a null read as 0) keeps nothing: the raw text holds no more.
+        if (_importLeftOut > 0) {
+          _sceneLoadKept = _keepBrokenScene(saved);
+          if (_sceneLoadKept && _importWarned && typeof showAppNotice === 'function') { _importWarned += ' - a copy of the whole saved scene is kept in this browser'; showAppNotice(_importWarned, { kind: 'warn', ms: 10000, action: _keptCopyAction() }); }
+        }
         return true;
       } catch (e) {
         console.warn('Failed to load saved scene:', e);
@@ -118910,6 +119203,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
       return out || list;
     };
     let _importWarned = null;   // the warning the last importScene showed (a newer format, objects left out), or null: a caller's own "Opened ..." must not replace it
+    let _importLeftOut = 0;     // how many objects the last importScene that returned true could not read and left out (its tally's n) - loadSceneFromStorage keeps the raw slot when it is not 0
     const REF_IMG_LS_LIMIT = 2500000; // ~2.5MB of base64
     let _refImgCapNoticed = false;    // the cap warning once per session (release B)
     const buildSceneData = (opts = {}) => {
@@ -119217,7 +119511,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
         return false;
       }
       // (C3) the objects dim can read; none of several = not this scene's replacement (the open scene is kept, as for a file with no objects array)
-      _importWarned = null;
+      _importWarned = null; _importLeftOut = 0;
       const _tally = { n: 0, why: [], mended: 0 };
       const _objects = _sceneSift(data.objects, _tally);
       if (_tally.n && !_objects.length) {
@@ -119454,6 +119748,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
         if (typeof data.format === 'number' && data.format > SCENE_FORMAT) said.push('Saved by a newer dim' + (typeof data.build === 'string' && data.build ? ' (' + data.build.slice(0, 40) + ')' : '') + ' - some settings may be missing');
         if (_tally.n) said.push(_tally.n + (_tally.n === 1 ? ' object' : ' objects') + ' could not be read and ' + (_tally.n === 1 ? 'was' : 'were') + ' left out (' + [...new Set(_tally.why)].join(', ') + ')');
         if (_tally.mended) said.push(_tally.mended + (_tally.mended === 1 ? ' object' : ' objects') + ' held a value that is not a number - it reads 0 now');
+        _importLeftOut = _tally.n;
         if (said.length && typeof showAppNotice === 'function') { _importWarned = said.join('. '); showAppNotice(_importWarned, { kind: 'warn', ms: 10000 }); }
       }
       requestRender();
@@ -120153,7 +120448,15 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
           return (2 * t3 - 3 * t2 + 1) * Y[k] + (t3 - 2 * t2 + tt) * h[k] * DR[k] + (-2 * t3 + 3 * t2) * Y[k + 1] + (t3 - t2) * h[k] * DL[k + 1];
         };
         const inv = (y) => { if (y <= 0) return 0; if (y >= 1) return 1; let lo = 0, hi = 1; for (let q = 0; q < 60; q++) { const m = (lo + hi) / 2; if (fn(m) < y) lo = m; else hi = m; } return (lo + hi) / 2; };
-        val = { X, Y, DL, DR, f: fn, inv };
+        // (v20261201g) the slope of fn at x (share per height), from the same Hermite piece - a knot added at x with this slope on both sides
+        // leaves fn as it was (a cubic is its values and slopes at two places)
+        const df = (x) => {
+          if (x <= 0) return DR[0]; if (x >= 1) return DL[n];
+          let k = 0; while (k < n - 1 && x > X[k + 1]) k++;
+          const tt = (x - X[k]) / h[k], t2 = tt * tt;
+          return ((6 * t2 - 6 * tt) * Y[k] + (3 * t2 - 4 * tt + 1) * h[k] * DR[k] + (-6 * t2 + 6 * tt) * Y[k + 1] + (3 * t2 - 2 * tt) * h[k] * DL[k + 1]) / h[k];
+        };
+        val = { X, Y, DL, DR, f: fn, inv, df };
       }
       c._rm = { key, val };
       return val;
@@ -121020,10 +121323,37 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
       const n = _ceNearest(X, Y, _ceSegs()); return !(n && n.d <= _CE_REACH);
     };
     const _ceXY = (e) => { const r = _ceSvgEl.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    // (v20261201i, A3 of PLAN-small-polish-261201) THE CROSS BESIDE A NODE: of the four diagonals 13 px off the node (+13 / -13 first, the old
+    // place, which wins a tie), the one whose nearest handle or end square is farthest - every point of the list and (0, 0), (1, 1), through
+    // _cePx / _cePy - kept inside the graph (the svg's own box, the cross's 4 px arm and a pixel in from its edge). The fixed corner sat
+    // 3.2 - 7.6 px from a handle on a three-anchor curve (curve_node_probe X7).
+    const _CE_XM_OFF = 13;
+    const _ceXmSpot = (nx, ny) => {
+      const kf = _activeCurveKf, pts = [[0, 0], [1, 1]].concat(kf && Array.isArray(kf.cubicBezier) ? kf.cubicBezier : []).map(q => [_cePx(q[0]), _cePy(q[1])]);
+      const W = +(_ceSvgEl && _ceSvgEl.getAttribute('width')) || 300, H = +(_ceSvgEl && _ceSvgEl.getAttribute('height')) || 500, M = 5;
+      let best = null;
+      for (const [sx, sy] of [[1, -1], [-1, -1], [1, 1], [-1, 1]]) {
+        const cx = nx + sx * _CE_XM_OFF, cy = ny + sy * _CE_XM_OFF; if (cx < M || cx > W - M || cy < M || cy > H - M) continue;
+        let d = Infinity; for (const q of pts) { const e = Math.hypot(q[0] - cx, q[1] - cy); if (e < d) d = e; }
+        if (!best || d > best.d + 1e-9) best = { cx, cy, d };
+      }
+      return best || { cx: nx + _CE_XM_OFF, cy: ny - _CE_XM_OFF, d: 0 };
+    };
     const _ceHover = (e) => {
       _ceLastPtr = { clientX: e.clientX, clientY: e.clientY };
-      if (_ceMode === 'edit' || !_activeCurveKf || _dragHandle !== null || _cePull) { _ceHideUi(); return; }
+      if (!_activeCurveKf || _dragHandle !== null || _cePull) { _ceHideUi(); return; }
       const [X, Y] = _ceXY(e);
+      if (_ceMode === 'edit') {   // (v20261201d) DOUBLE-CLICK's hints: a small cross BESIDE a node it would delete, the dot on the curve where it would add one
+        const n = _ceNodeAt(X, Y);
+        if (n && _ceXm) { const { cx, cy } = _ceXmSpot(_cePx(n.p[0]), _cePy(n.p[1])), [r, l1, l2] = _ceXm.children; r.style.display = 'none';   // (v20261201i) the clear diagonal
+          l1.setAttribute('x1', cx - 4); l1.setAttribute('y1', cy - 4); l1.setAttribute('x2', cx + 4); l1.setAttribute('y2', cy + 4);
+          l2.setAttribute('x1', cx - 4); l2.setAttribute('y1', cy + 4); l2.setAttribute('x2', cx + 4); l2.setAttribute('y2', cy - 4);
+          _ceXm.style.display = ''; if (_ceDot) _ceDot.style.display = 'none'; return; }
+        if (_ceXm) _ceXm.style.display = 'none';
+        const c = _ceOwnTarget(document.elementFromPoint(e.clientX, e.clientY), X, Y) ? null : _ceNearest(X, Y, _ceSegs());
+        if (c && c.d <= _CE_REACH && _ceDot) { _ceDot.setAttribute('cx', _cePx(c.p[0])); _ceDot.setAttribute('cy', _cePy(c.p[1])); _ceDot.style.display = ''; } else if (_ceDot) _ceDot.style.display = 'none';
+        return;
+      }
       if (_ceMode === 'add') {
         if (_ceXm) _ceXm.style.display = 'none';
         if (_ceOwnTarget(document.elementFromPoint(e.clientX, e.clientY), X, Y)) { if (_ceDot) _ceDot.style.display = 'none'; return; }   // over a node: a press drags it
@@ -121033,7 +121363,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
       }
       if (_ceDot) _ceDot.style.display = 'none';
       const n = _ceNodeAt(X, Y); if (!_ceXm) return; if (!n) { _ceXm.style.display = 'none'; return; }
-      const cx = _cePx(n.p[0]), cy = _cePy(n.p[1]), [r, l1, l2] = _ceXm.children;
+      const cx = _cePx(n.p[0]), cy = _cePy(n.p[1]), [r, l1, l2] = _ceXm.children; r.style.display = '';
       r.setAttribute('x', cx - 4.5); r.setAttribute('y', cy - 4.5);
       l1.setAttribute('x1', cx - 9); l1.setAttribute('y1', cy - 9); l1.setAttribute('x2', cx + 9); l1.setAttribute('y2', cy + 9);
       l2.setAttribute('x1', cx - 9); l2.setAttribute('y1', cy + 9); l2.setAttribute('x2', cx + 9); l2.setAttribute('y2', cy - 9);
@@ -121106,9 +121436,28 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
     // THE PRESS (capture on the graph: before a node's own pointerdown). Edit: nothing here. Add: a node / handle / path-point line keeps its
     // press (the drag of editing, untouched); else the curve within reach takes a node; else nothing (no deselect, no drag). Remove: every
     // press is the mode's - a node within reach is deleted, nothing else happens.
+    // DOUBLE-CLICK IN EDITING (v20261201d; the owner, 2026-11-30: "it was inconvenient to always press + or - to switch tools" - then, on the
+    // mock: "build the double-click one"). With neither tool lit, the SECOND press of a double-click (two presses within _CE_DBL_MS and
+    // _CE_DBL_PX - counted here, in the capture pointerdown: a pointerdown carries no click count, and the node's own listener must not
+    // see the press) on a node deletes it (_ceNodeRemove - the - tool's writer), on the curve within reach adds one (_ceNodeAdd - the +
+    // tool's). The place decides, as the Pen's hover does in Illustrator; no mode is entered. A handle, an end square and a path
+    // point's line are not nodes: their second press is their own (a drag, as ever). A modifier (Option pulls a handle out) is not ours.
+    const _CE_DBL_MS = 400, _CE_DBL_PX = 5;
+    let _ceLastDown = null;
     const _ceNodePress = (e) => {
-      if (_ceMode === 'edit' || !_activeCurveKf || e.button !== 0) return;
+      if (!_activeCurveKf || e.button !== 0) return;
       const [X, Y] = _ceXY(e);
+      if (_ceMode === 'edit') {
+        const prev = _ceLastDown, now = performance.now(); _ceLastDown = { t: now, x: e.clientX, y: e.clientY };
+        if (!prev || now - prev.t > _CE_DBL_MS || Math.hypot(e.clientX - prev.x, e.clientY - prev.y) > _CE_DBL_PX || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        _ceLastDown = null;   // a third press starts a new count
+        const node = _ceNodeAt(X, Y);
+        if (node) { e.stopPropagation(); e.preventDefault(); _dragHandle = null; _ceNodeRemove(node.idx); _ceHideUi(); return; }
+        if (_ceOwnTarget(e.target, X, Y)) return;
+        const c = _ceNearest(X, Y, _ceSegs());
+        if (c && c.d <= _CE_REACH) { e.stopPropagation(); e.preventDefault(); _ceNodeAdd(c.j, c.u); _ceHideUi(); }
+        return;
+      }
       if (_ceMode === 'add' && _ceOwnTarget(e.target, X, Y)) return;
       e.stopPropagation(); e.preventDefault();
       if (_ceMode === 'add') { const n = _ceNearest(X, Y, _ceSegs()); if (n && n.d <= _CE_REACH) _ceNodeAdd(n.j, n.u); }
@@ -121123,7 +121472,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
     };
     tlCurveAddPt.addEventListener('click', () => { if (_activeCurveKf) _ceToggleMode('add'); });
     tlCurveRemovePt.addEventListener('click', () => { if (_activeCurveKf) _ceToggleMode('remove'); });
-    try { tlCurveAddPt.title = 'Add Node (' + Commands.keyText('+') + ')'; tlCurveRemovePt.title = 'Delete Node (' + Commands.keyText('−') + ')'; } catch (e) { }
+    try { tlCurveAddPt.title = 'Add Node (' + Commands.keyText('+') + ') - or double-click the curve'; tlCurveRemovePt.title = 'Delete Node (' + Commands.keyText('−') + ') - or double-click a node'; } catch (e) { }   // (v20261201d) the double-click named where the tools are
     tlCurveEditor.addEventListener('pointerenter', () => { _ceOver = true; });
     tlCurveEditor.addEventListener('pointerleave', () => { _ceOver = false; });
     tlCurveEditor.addEventListener('toggle', (e) => { if (e.newState === 'closed') _ceOver = false; });   // a popover hidden under a still pointer sends no pointerleave
@@ -121794,7 +122143,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
     // axes take a key at that frame too, at the curve's own value there - the object does not move, both halves stay curved (the new
     // node is a corner: no handles, as any new key). A key that already exists, a straight segment and every other property: unchanged.
     let _tlPosFilling = false;
-    let _tlViaHold = false;   // (v20261126j) tlInsertPosKeyOnPath splits the points itself
+    let _tlViaHold = false;   // (v20261126j) a writer that shares the path points out itself holds this while it adds its key (tlPathPointToKey)
     // how many of a stretch's path points the object has passed at `frame`: { f0, n } or null (no points there)
     const _tlViaCutAt = (objKey, frame) => {
       const t = animationTimeline.tracks.get(objKey); if (!t) return null;
@@ -122410,7 +122759,9 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
         const q = locate(e * L); return ptc(q.c, q.u);
       };
       const nodeS = []; for (let c = 0; c <= S; c++) nodeS.push(cum[c * N]);   // the arc length at each node (K0, the points, K1)
-      const out = { n, S, L, ptc, locate, at, nodeS };
+      // (v20261201g) the arc length from the start to cubic c at u, by the same quadrature locate() inverts - locate(sAt(c, u)) is (c, u)
+      const sAt = (c, u) => { c = Math.max(0, Math.min(S - 1, c | 0)); u = Math.max(0, Math.min(1, u)); const i = Math.min(N - 1, Math.floor(u * N)); return cum[c * N + i] + len(c, i / N, u); };
+      const out = { n, S, L, ptc, locate, at, nodeS, sAt };
       _tlPosCurveCache.set(sp.k0, out);
       return out;
     };
@@ -123805,6 +124156,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
         const s = document.getElementById('gridOpacitySlider'); if (s) s.value = v;
         const n = document.getElementById('gridOpacityInput'); if (n) n.value = v;
         const row = document.getElementById('gridOpacityRow'); if (row) row.style.setProperty('--fill', (v * 100) + '%');
+        _gridBand();   // (v20261201n) the band's strength moved: its text ink follows
         return;
       }
       if (prop === 'gridSize') {
@@ -129439,7 +129791,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
       loadTestSceneWithFallback(true);
       // A SAVED SCENE THAT WOULD NOT OPEN IS NOT DROPPED IN SILENCE (v20261113f): the sample scene is on screen, and the next save would write it over the slot
       if (_sceneLoadWhy === 'blocked') showAppNotice('Browser storage is blocked - Export Scene keeps your work in a file', { kind: 'warn', ms: 10000 });
-      else if (_sceneLoadWhy === 'failed' || _sceneLoadWhy === 'refused') showAppNotice('The saved scene could not be opened' + (_sceneLoadKept ? ' - a copy of it is kept in this browser' : '') + '. The sample scene is shown', { kind: 'error', ms: 10000 });
+      else if (_sceneLoadWhy === 'failed' || _sceneLoadWhy === 'refused') showAppNotice('The saved scene could not be opened' + (_sceneLoadKept ? ' - a copy of it is kept in this browser' : '') + '. The sample scene is shown', { kind: 'error', ms: 10000, action: _sceneLoadKept ? _keptCopyAction() : null });   // (v20261130zza) the copy's button
     }
     };
     // A SCENE FROM A LINK (v20261123n, PLAN-open-scene-from-link-261123; owner 2026-11-23: "A json file inside scenes folder, a link in

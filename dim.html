@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- dim v20261206f -->
+<!-- dim v20261206i -->
 
 <!--
   MIT License
@@ -999,17 +999,17 @@
     /* SHIFT ON THE HUD (v20261201zc, PLAN-shift-on-the-hud-261201 H1): the Truck | Shift switch - one pill, two icon halves; the on half is the
        pill's hover tone, solid; the Shift half's icon is drawn in the pill's full ink (--hud-bar-text-edit) while the camera's Shift is not 0 (in
        either mode). It wore the accent (--hud-bar-sign) in v20261201zc - zd; the owner: "too shiny ... can you make it grey?" (v20261201zf) */
-    #hudPanSwitch { width: 52px; height: 24px; border-radius: 12px; display: flex; align-items: stretch; cursor: default; }
-    #hudPanSwitch:hover { background: var(--hud-bar-bg); }
-    #hudPanSwitch.hud-locked:hover { background-color: var(--hud-bar-bg); }
-    #hudPanSwitch .hud-pan-half { flex: 1 1 0; display: flex; align-items: center; justify-content: center; border-radius: 12px; cursor: pointer; color: var(--hud-bar-text); }
-    #hudPanSwitch .hud-pan-half:hover, #hudPanSwitch .hud-pan-half.on { background: var(--hud-bar-hover); }
-    #hudPanSwitch .hud-pan-half.signed { color: var(--hud-bar-text-edit); }   /* v20261201zf: grey - the pill's own full ink, both papers */
-    #hudPanSwitch .hud-pan-half.hud-pan-off { opacity: 0.3; cursor: not-allowed; }
-    #hudPanSwitch .hud-pan-half.hud-pan-off:hover { background: transparent; }
-    #hudPanSwitch.hud-locked .hud-pan-half { cursor: not-allowed; }
-    #hudPanSwitch.hud-locked .hud-pan-half:hover:not(.on) { background: transparent; }
-    #hudPanSwitch svg { width: var(--icon-size); height: var(--icon-size); pointer-events: none; }
+    :is(#hudPanSwitch, #subHudPanSwitch) { width: 52px; height: 24px; border-radius: 12px; display: flex; align-items: stretch; cursor: default; }
+    :is(#hudPanSwitch, #subHudPanSwitch):hover { background: var(--hud-bar-bg); }
+    :is(#hudPanSwitch, #subHudPanSwitch).hud-locked:hover { background-color: var(--hud-bar-bg); }
+    :is(#hudPanSwitch, #subHudPanSwitch) .hud-pan-half { flex: 1 1 0; display: flex; align-items: center; justify-content: center; border-radius: 12px; cursor: pointer; color: var(--hud-bar-text); }
+    :is(#hudPanSwitch, #subHudPanSwitch) .hud-pan-half:hover, :is(#hudPanSwitch, #subHudPanSwitch) .hud-pan-half.on { background: var(--hud-bar-hover); }
+    :is(#hudPanSwitch, #subHudPanSwitch) .hud-pan-half.signed { color: var(--hud-bar-text-edit); }   /* v20261201zf: grey - the pill's own full ink, both papers */
+    :is(#hudPanSwitch, #subHudPanSwitch) .hud-pan-half.hud-pan-off { opacity: 0.3; cursor: not-allowed; }
+    :is(#hudPanSwitch, #subHudPanSwitch) .hud-pan-half.hud-pan-off:hover { background: transparent; }
+    :is(#hudPanSwitch, #subHudPanSwitch).hud-locked .hud-pan-half { cursor: not-allowed; }
+    :is(#hudPanSwitch, #subHudPanSwitch).hud-locked .hud-pan-half:hover:not(.on) { background: transparent; }
+    :is(#hudPanSwitch, #subHudPanSwitch) svg { width: var(--icon-size); height: var(--icon-size); pointer-events: none; }
     .canvas-hud-bar.hud-history.hud-hidden { opacity: 0; pointer-events: none; }   /* v20261114zi: hidden with the HUD - the greyed rule above has three classes and would win over .hud-hidden's two */
 
     /* Icon label above horizontal bar */
@@ -1228,6 +1228,14 @@
     .canvas-hud-bar.subwin-hud-trucky {
       right: var(--subwin-hud-inset, 12px);
       top: calc(var(--subwin-hud-inset, 12px) + 30px);
+    }
+
+    /* THE PAN SWITCH (v20261206h, the owner: "I dont see the switch to toggle shift and truck"): the main HUD's arrangement - left of the
+       Truck X bar on the hand's row. Its right edge clears the Truck X bar's inline-left icon (16 px + 4 px margin) by 8 px:
+       inset + 30 (the hand) + 72 (Truck X) + 20 (its icon) + 8. */
+    .canvas-hud-bar.subwin-hud-pan {
+      right: calc(var(--subwin-hud-inset, 12px) + 130px);
+      top: var(--subwin-hud-inset, 12px);
     }
 
     /* PILL ICONS INLINE-LEFT (v20260812zc owner call). The stock
@@ -25660,6 +25668,21 @@
       if (!_isGizmoDrag(dragMode)) { _dragFrozenDepthAxis = null; return cameraDepthAxis(worldPoint); }
       if (!_dragFrozenDepthAxis) _dragFrozenDepthAxis = cameraDepthAxis(worldPoint);
       return _dragFrozenDepthAxis;
+    };
+    // CAMERA MODE'S Z, ONE RULE (v20261206g; written in the Move tool's two chains since v20260811b / v20260812s). The Z handle of a
+    // Camera-mode gizmo points at the eye, so its true projection is nothing: the drag reads the pointer along the DRAWN arrow
+    // (GIZMO_VIEW_AXIS_SCREEN) and moves the point along ITS OWN line to the eye (cameraDepthAxis, frozen for a gizmo drag) - off the
+    // optical axis the camera's forward vector would slide the point across the frame. Read by translate-local, translate-pivot and the
+    // motion path's gizmo (_travelHitAxis: a key, a path point, a handle) - a new Camera-mode Z drag calls it, never a copy.
+    const cameraZDragAxis = (worldPoint) => ({ screen: GIZMO_VIEW_AXIS_SCREEN, axis: _frozenDepthAxisDuringDrag(worldPoint) });
+    // THE AMOUNT OF A ONE-AXIS DRAG (v20261206g, lifted from the same two chains, the same arithmetic in the same order): the pointer's
+    // travel (mdx, mdy; screen y down) onto the axis's screen direction (sx, sy; y up) at p2w world units a pixel, divided by the
+    // direction's length twice - the arrow's start follows the pointer. null = an axis that projects to nothing (the caller's guard).
+    const axisDragAmount = (mdx, mdy, sx, sy, p2w) => {
+      const L = Math.sqrt(sx * sx + sy * sy);
+      if (L < 0.001) return null;
+      const dot = (mdx * sx + mdy * (-sy)) / L;
+      return dot * p2w / L;
     };
 
     // THE WORKPLANE BASIS — the rotation part of the matrix the GRID is drawn with.
@@ -86299,7 +86322,7 @@
     const _travelGizmoConstraint = (ax, obj) => {
       const A = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
       const wa = (k) => vectorNormalize(gizmoAxisToWorld(A[k], obj));
-      if (A[ax]) return { kind: 'axis', u: wa(ax), name: ax };
+      if (A[ax]) return { kind: 'axis', u: wa(ax), name: ax, camZ: ax === 'z' && gizmoEffectiveMode(obj) === 'camera' };   // camZ (v20261206g): the Move tool's camera-Z rule
       const m = /^planar-(xy|yz|xz)$/.exec(ax || '');
       if (m) return { kind: 'plane', n: vectorNormalize(vectorCross(wa(m[1][0]), wa(m[1][1]))), name: m[1] };
       if (ax === 'move-free') return { kind: 'free', name: 'move-free' };
@@ -86517,10 +86540,18 @@
       return vectorAdd(ray.origin, vectorScale(ray.direction, t));
     };
     // the pointer along an AXIS through K (the gizmo's axis handle, v20261117x): the point of the line K + t u nearest the pointer's ray; in
-    // 2D Mode the frame point projected onto the axis. A line along the ray (the camera gizmo's Z) takes the Move tool's substitute: the
-    // pointer's travel along the drawn direction (GIZMO_VIEW_AXIS_SCREEN) at the point's own pixel size, along the point's depth axis.
+    // 2D Mode the frame point projected onto the axis. THE CAMERA GIZMO'S Z (v20261206g) is the Move tool's rule, read from the same two
+    // functions (cameraZDragAxis, axisDragAmount): the pointer along the drawn arrow at the mark's own pixel size, along the mark's own
+    // line to the eye. (Until v20261206g it was solved ray-against-axis, which off the optical axis under perspective read the wrong
+    // screen direction - 3.07 units for 59 px on one key, 0 at the screen's centre - and in orthographic the sign away from the eye.)
+    // The den fall-back below stays for an axis that lies along the ray in another mode.
     const _travelHitAxis = (d, cx, cy, u) => {
       if (d.is2D) { const o = mouseToFrame2D(cx, cy, d.K[2] + 1); const t = vectorDot(vectorSubtract([o[0], o[1], d.K[2]], d.K), u); return vectorAdd(d.K, vectorScale(u, t)); }
+      if (d.con && d.con.camZ) {
+        const cz = cameraZDragAxis(d.K);
+        const amt = axisDragAmount(cx - d.x0, cy - d.y0, cz.screen[0], cz.screen[1], worldPerPixelAt(d.K, vectorLength(vectorSubtract(d.K, activeCamera.position))));
+        return amt === null ? null : vectorAdd(d.K, vectorScale(cz.axis, amt));
+      }
       const ray = getRayFromClick({ clientX: cx, clientY: cy }, d.vp); if (!ray) return null;
       const v = vectorNormalize(ray.direction), b = vectorDot(u, v), den = 1 - b * b;
       if (den < 1e-6) {
@@ -104367,7 +104398,7 @@
         const locked = !!(cam && cam.lock);
         if (_els.win) _els.win.classList.toggle('subwin-locked', locked);
         [_els.azBar, _els.elBar, _els.distBar,
-         _els.fovBar, _els.fovZoomBar, _els.truckXBar, _els.truckYBar, _els.handBtn].forEach(b => {
+         _els.fovBar, _els.fovZoomBar, _els.truckXBar, _els.truckYBar, _els.handBtn, _els.panSwitch].forEach(b => {   // (v20261206h) the pan switch
           if (b) b.classList.toggle('subwin-hud-disabled', locked);
         });
         (_els.panes || [_els.svg]).forEach(p => {
@@ -104431,6 +104462,12 @@
           bar.classList.toggle('hud-refused', off);
           const tk = off ? why : Commands.keyText(t); if (bar.title !== tk) bar.title = tk;
           if (val && !bar.classList.contains('dragging')) { const v = shift ? _hudShiftShown(sh[i]) : '0.0'; if (val.textContent !== v) val.textContent = v; }
+        }
+        // (v20261206h) the switch's halves: the mode shown (Option held shows the flip), Shift signed while B carries a shift, greyed with
+        // the sentence on a B that refuses it - the main switch's rule (_hudPanSync), read for camera B
+        if (_els.panSwitch) for (const h of _els.panSwitch.querySelectorAll('.hud-pan-half')) {
+          const on = h.dataset.pan === (shift ? 'shift' : 'truck'); h.classList.toggle('on', on); const ap = on ? 'true' : 'false'; if (h.getAttribute('aria-pressed') !== ap) h.setAttribute('aria-pressed', ap);
+          if (h.dataset.pan === 'shift') { h.classList.toggle('signed', !!(sh[0] || sh[1])); const photo = !cam.lock && !!why; h.classList.toggle('hud-pan-off', photo); _btnWhy(h, photo ? why : null); }
         }
       };
 
@@ -104542,6 +104579,11 @@
         d="M15.09,6.6c-.52-.21-1.09.07-1.25.58l-1.23,2.77.82-4.41c.1-.58-.25-1.17-.82-1.29-.61-.13-1.2.27-1.3.88l-.7,4.19v-5.28c-.01-.6-.49-1.08-1.09-1.08s-1.08.48-1.08,1.08v5.66s-.9-4.69-.9-4.69c-.1-.52-.54-.93-1.07-.93-.7,0-1.18.63-1.06,1.28l1.23,6.36c-.41-.62-1.2-1.15-1.76-1.47-.53-.31-1.64-.03-1.51.73.03.19.24.56.35.72l3.31,4.65c.33.45.85.71,1.41.71h3.69c.65,0,1.21-.44,1.37-1.07l2.12-8.22c.13-.47-.09-.99-.54-1.17Z" />
     </svg>
   </div>`;
+
+      // (v20261206h) THE PAN SWITCH's subwindow face: the main #hudPanSwitch's two halves (pictures, names, titles) - one setting (panMode),
+      // written through setPanMode, so the two faces always agree; the halves' state is _panSync's (from the main HUD's _hudPanSync).
+      const _PAN_HTML = (() => { const m = document.getElementById('hudPanSwitch'); return m ? `
+  <div id="subHudPanSwitch" class="canvas-hud-bar subwin-hud subwin-hud-pan" role="group" aria-label="Pan: Truck or Shift">${m.innerHTML.replace(/<!-{2}[\s\S]*?-{2}>/g, '')}</div>` : ''; })();   // (v20261206i) <!-{2} ... -{2}>: the same strings, spelled so VS Code reads no HTML comment inside the script
 
       // -- Wiring -------------------------------------------------------------
       const _wireOrbit = (svg) => {
@@ -104988,7 +105030,7 @@
         // Bars anchor to the CANVAS wrapper (v20260812zb), not the window —
         // that is what keeps them on the picture instead of over the header or
         // past the frame. Fall back to the window if the wrap is absent.
-        (_q('subViewWrap') || win).insertAdjacentHTML('beforeend', _BARS_HTML);
+        (_q('subViewWrap') || win).insertAdjacentHTML('beforeend', _BARS_HTML + _PAN_HTML);
 
         _els = {
           win,
@@ -105004,6 +105046,7 @@
           truckXBar: _q('subHudTruckXBar'), truckXValue: _q('subHudTruckXValue'),
           truckYBar: _q('subHudTruckYBar'), truckYValue: _q('subHudTruckYValue'),
           handBtn: _q('subHudTruckResetBtn'),
+          panSwitch: _q('subHudPanSwitch'),   // (v20261206h)
         };
 
         _els.panes.forEach(p => _wireOrbit(p));   // v20261008c: every pane orbits the one camera (plan D7)
@@ -105015,6 +105058,16 @@
         _wireTruckBar(_els.truckXBar, _els.truckXValue, true);
         _wireTruckBar(_els.truckYBar, _els.truckYValue, false);
         _wireHandBtn(_els.handBtn);
+        // (v20261206h) a press on a half: the ONE setting, as the main switch's press - refused on a locked camera B, and Shift on a B that
+        // refuses it (its sentence once); the main switch, both faces' halves and the bars follow from setPanMode's render.
+        if (_els.panSwitch) _els.panSwitch.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0) return;
+          e.preventDefault(); e.stopPropagation();
+          const cam = _cam(), h = e.target.closest && e.target.closest('.hud-pan-half');
+          if (!h || !cam || cam.lock) return;
+          if (h.dataset.pan === 'shift' && _hudShiftRefuse(cam)) return;
+          setPanMode(h.dataset.pan); _panSync();
+        });
 
         // Lock/readout sync points: dropdown change and window open. (The
         // curve-editor lesson — re-targeting while open fires no show event — is
@@ -110762,29 +110815,29 @@
         // is one. The two can differ (reachable via Select Child), so this is a real
         // second condition, not a repeat of the first.
         if (gizmoEffectiveMode() === 'camera' && lockedAxis === 'z' && !subj2D) {
-          screenAxisX = GIZMO_VIEW_AXIS_SCREEN[0];
-          screenAxisY = GIZMO_VIEW_AXIS_SCREEN[1];
           // AND THE WORLD AXIS IS THE POINT'S OWN DEPTH AXIS (v20260812s), not the camera
           // forward vector gizmoAxisToWorld returned. Those agree only on the optical
           // axis: off it, `cameraGizmoBasis`'s Z is the SAME direction for every subject
           // in the scene, so pushing a vertex along it slid the vertex across the frame
           // (measured 237.6 px for a 3.0-unit push on an off-axis point). The screen
-          // direction above is untouched — the arrow still means what it draws.
-          worldAxis = _frozenDepthAxisDuringDrag(subjectPosition);
+          // direction is the drawn arrow's — the arrow still means what it draws.
+          // ONE RULE since v20260812s, lifted v20261206g: cameraZDragAxis.
+          const _cz = cameraZDragAxis(subjectPosition);
+          screenAxisX = _cz.screen[0];
+          screenAxisY = _cz.screen[1];
+          worldAxis = _cz.axis;
         }
         const projectedAxisLength = Math.sqrt(screenAxisX * screenAxisX + screenAxisY * screenAxisY);
         if (projectedAxisLength < 0.001) return;
 
         const totalMouseDeltaX = event.clientX - dragStartMousePosition.x;
         const totalMouseDeltaY = event.clientY - dragStartMousePosition.y;
-        // Project mouse delta onto screen-space axis (un-normalized), then divide by |projected|² for correct world mapping
-        const totalDotProduct = (totalMouseDeltaX * screenAxisX + totalMouseDeltaY * (-screenAxisY)) / projectedAxisLength;
-
         const distance = vectorLength(vectorSubtract(subjectPosition, activeCamera.position));
         const pixelToWorld = subj2D
           ? 1 / (BASE_DISPLAY_SCALE * (getViewScale()))
           : worldPerPixelAt(subjectPosition, distance);   // v20261128a: = getPixelToWorldFactor(distance) under Orthographic / Oblique (v20261128b: a perspective camera reads the true step)
-        let totalMoveAmount = totalDotProduct * pixelToWorld / projectedAxisLength;
+        // Project mouse delta onto screen-space axis (un-normalized), then divide by |projected|² for correct world mapping (axisDragAmount, v20261206g)
+        let totalMoveAmount = axisDragAmount(totalMouseDeltaX, totalMouseDeltaY, screenAxisX, screenAxisY, pixelToWorld);
 
         if (Snap.grid()) {
           totalMoveAmount = Math.round(totalMoveAmount / activeWorkplane.gridSize) * activeWorkplane.gridSize;
@@ -111092,24 +111145,23 @@
         // is one. The two can differ (reachable via Select Child), so this is a real
         // second condition, not a repeat of the first.
         if (gizmoEffectiveMode() === 'camera' && lockedAxis === 'z' && !subj2D) {
-          screenAxisX = GIZMO_VIEW_AXIS_SCREEN[0];
-          screenAxisY = GIZMO_VIEW_AXIS_SCREEN[1];
-          // Same substitution as translate-local (v20260812s). The pivot anchor is the
+          // Same substitution as translate-local (v20260812s; one rule, cameraZDragAxis, v20261206g). The pivot anchor is the
           // point being pushed here, so it is the point the depth axis belongs to.
-          worldAxis = _frozenDepthAxisDuringDrag(_dsRefW());
+          const _cz = cameraZDragAxis(_dsRefW());
+          screenAxisX = _cz.screen[0];
+          screenAxisY = _cz.screen[1];
+          worldAxis = _cz.axis;
         }
         const projectedAxisLength = Math.sqrt(screenAxisX * screenAxisX + screenAxisY * screenAxisY);
         if (projectedAxisLength < 0.001) return;
 
         const totalMouseDeltaX = event.clientX - dragStartMousePosition.x;
         const totalMouseDeltaY = event.clientY - dragStartMousePosition.y;
-        const totalDotProduct = (totalMouseDeltaX * screenAxisX + totalMouseDeltaY * (-screenAxisY)) / projectedAxisLength;
-
         const distance = vectorLength(vectorSubtract(_dsRefW(), activeCamera.position));
         const pixelToWorld = subj2D
           ? 1 / (BASE_DISPLAY_SCALE * (getViewScale()))
           : worldPerPixelAt(_dsRefW(), distance);   // v20261128a: = getPixelToWorldFactor(distance) under Orthographic / Oblique (v20261128b: a perspective camera reads the true step)
-        let totalMoveAmount = totalDotProduct * pixelToWorld / projectedAxisLength;
+        let totalMoveAmount = axisDragAmount(totalMouseDeltaX, totalMouseDeltaY, screenAxisX, screenAxisY, pixelToWorld);   // (v20261206g) the one arithmetic
 
         if (Snap.grid()) {
           totalMoveAmount = Math.round(totalMoveAmount / activeWorkplane.gridSize) * activeWorkplane.gridSize;

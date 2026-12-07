@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- dim v20261207z -->
+<!-- dim v20261207zj -->
 
 <!--
   MIT License
@@ -15886,10 +15886,10 @@
       }
 
       // Project candidate to SVG virtual screen space
-      const candScreen = transformVertex(candidateWorld, vpMatrix);
+      const candScreen = framePxSeen(candidateWorld, vpMatrix);   // C11 (v20261207zf): a candidate behind the eye snaps to nothing (its targets are refused there since v20261129z)
       if (!candScreen) { _snapIndicatorTarget = null; return candidateWorld; }
-      const cx = (candScreen[0] * FRAME_SIZE) / 2;
-      const cy = (-candScreen[1] * FRAME_SIZE) / 2;
+      const cx = candScreen[0];
+      const cy = candScreen[1];
 
       const viewScale = getViewScale();
       const threshold = SNAP_TO_POINT_RADIUS / viewScale;
@@ -21029,6 +21029,30 @@
     // revolve angle of 0 is the first frame of a sweep-open animation, a point size of 0).
     // Where 0 is NOT legitimate (the cycloid radii divide, R and r) the `||` stays, on purpose.
     const _numOr = (v, d) => Number.isFinite(v) ? v : d;
+    // DRAW POINTS - ONE BUILDER (v20261207za, PLAN-engine-consolidation-261206 C18). The dot a Draw Points option puts at a point, for
+    // all five of them (Vertex Points in Path.draw, drawSurface's Clean stations and Mesh grid, drawLoft's Layer and Mesh): a <rect> for
+    // 'square', else a <circle>, filled, no stroke, centred on (sx, sy) in frame px. A size that is not above 0 is NO dot (null) - Vertex
+    // Points refused size 0 since v20261030g, the other four pushed zero-size circles / rects into the canvas, the z-sort list and the
+    // exported file (175 for a Clean revolve of the boot path, 289 Mesh, measured on v20261207z). A new Draw Points site calls this.
+    function _pointMark(shape, size, color, sx, sy) {
+      if (!(size > 0)) return null;
+      const half = size / 2; let el;
+      if (shape === 'square') {
+        el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        el.setAttribute('x', sx - half);
+        el.setAttribute('y', sy - half);
+        el.setAttribute('width', size);
+        el.setAttribute('height', size);
+      } else {
+        el = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        el.setAttribute('cx', sx);
+        el.setAttribute('cy', sy);
+        el.setAttribute('r', half);
+      }
+      el.setAttribute('fill', color);
+      el.setAttribute('stroke', 'none');
+      return el;
+    }
     // A ROTATION FIELD'S TEXT (v20261114zn, PLAN-panel-comfort-261113 P2): two decimals, trailing zeros dropped, -0 as 0. The three fields
     // and their PanelAnim tint printed Math.round, so a typed 22.5 read 23 after the blur, a scrub (one decimal finer than the step)
     // jumped by whole degrees on the screen, and a scrub started from the rounded number. 45 still reads 45, not 45.00.
@@ -23582,6 +23606,7 @@
       if (g.parentNode !== host || g !== host.lastChild) host.appendChild(g);   // above the gizmo's own elements
       g.style.display = '';
     };
+    const PULL_HANDLE_DIR_PX = 1;   // (v20261207zg) the 40 px step shorter than this on screen has no direction: the handle stands upright (1 px = the axis within ~1.4 degrees of the line of sight)
     const SHAPE3D_HANDLE_FLAT = 0.25;    // the axis shorter on screen than this fraction of its length (within ~15 deg of the line of sight): the handle points UP the screen
     const SHAPE3D_FLAT_EPS = 1e-6;
     let _shape3dDepthDrag = null;
@@ -23709,25 +23734,41 @@
     // the floor from above), where a projected axis has no length to drag along.
     // pxPerUnit = screen pixels per LOCAL unit of depth, which the drag divides by.
     const _shape3dHandleScreen = (obj, vpMatrix) => {
-      const S = getViewScale();
       const is2D = isIn2DMode(obj);
       const vp = is2D ? VP_2D : (vpMatrix || matrixMultiply(activeCamera.createProjectionMatrix(), activeCamera.createViewMatrix()));
       const W = obj.getWorldMatrix();
       const dir = _shape3dDir(obj), zf = _shape3dZRange(obj).front;
       const Fw = transformVertex([0, 0, zf], W).slice(0, 3);
       const F1 = transformVertex([0, 0, zf + dir], W).slice(0, 3);
-      const az = vectorSubtract(F1, Fw), azLen = vectorLength(az);
+      return _pullHandleGeo(Fw, vectorSubtract(F1, Fw), vp, is2D);   // ONE PULL-HANDLE GEOMETRY (v20261207zb, C8)
+    };
+    // ONE PULL-HANDLE GEOMETRY (v20261207zb, PLAN-engine-consolidation-261206 C8). A handle that pulls a number along a world axis - the
+    // pending 3D shape's depth, the Spiral's height, the workplane's Offset: Fw its foot (world), az the world step of ONE unit of the number
+    // there, vp the matrix it is drawn with. -> { f0 (frame px), Fw, sdir (screen unit direction), pxPerUnit, upright, S }, or null. The
+    // three were the same lines three times; only the workplane's had NearClip's guard, so the depth and height handles of a shape whose
+    // foot was BEHIND a perspective eye were drawn at the MIRRORED place (measured on v20261207z: the eye inside a pending cuboid under its
+    // top, w -0.05 - the handle drawn and pressable). A foot outside the pyramid is no handle now; under VP_2D, Orthographic and Oblique
+    // NearClip is not active and every number is the old one. A new pull handle calls this (and draws through _pullHandleDraw).
+    const _pullHandleGeo = (Fw, az, vp, is2D) => {
+      const azLen = vectorLength(az);
       if (!(azLen > 1e-12)) return null;
+      const S = getViewScale();
       const wpp = is2D ? 1 / (BASE_DISPLAY_SCALE * S) : worldPerPixelAt(Fw, vectorLength(vectorSubtract(Fw, activeCamera.position)));   // v20261128a (F2): the paper-parallel step at the point under a perspective camera (every one since v20261128b); = getPixelToWorldFactor under Orthographic / Oblique
-      const P = (p) => { const t = transformVertex(p, vp); return t ? [(t[0] * FRAME_SIZE) / 2, (-t[1] * FRAME_SIZE) / 2] : null; };
+      const P = (q) => { const t = q && transformVertex(q, vp); if (!t || (NearClip.active(vp) && !NearClip.inT(t))) return null; return [(t[0] * FRAME_SIZE) / 2, (-t[1] * FRAME_SIZE) / 2]; };
       const f0 = P(Fw); if (!f0) return null;
-      const eps = wpp * 40;
-      const f1 = P(vectorAdd(Fw, vectorScale(az, eps / azLen)));
+      const eps = wpp * 40, f1 = P(vectorAdd(Fw, vectorScale(az, eps / azLen)));
       const lenPx = f1 ? Math.hypot(f1[0] - f0[0], f1[1] - f0[1]) * S : 0;
-      if (lenPx >= 40 * SHAPE3D_HANDLE_FLAT) {
-        return { f0, sdir: [(f1[0] - f0[0]) * S / lenPx, (f1[1] - f0[1]) * S / lenPx], pxPerUnit: lenPx / eps * azLen, upright: false, S };
-      }
-      return { f0, sdir: [0, -1], pxPerUnit: azLen / wpp, upright: true, S };
+      if (lenPx >= 40 * SHAPE3D_HANDLE_FLAT) return { f0, Fw, sdir: [(f1[0] - f0[0]) * S / lenPx, (f1[1] - f0[1]) * S / lenPx], pxPerUnit: lenPx / eps * azLen, upright: false, S };
+      // THE REAL DIRECTION WHEN FORESHORTENED (v20261207zg, the owner on zb: "the angle of the handle might be wrong. as I pulled, it became
+      // matching the 3d vector" - "follow 3d good"). Below the line above (the axis within ~15 degrees of the line of sight) the handle stood
+      // UPRIGHT though the axis still had a direction on the paper - in the owner's view straight down at a pending cuboid off-centre, the
+      // upright arrow pointed AWAY from where the top face moves, and jumped to the true direction at the threshold. Now it takes the
+      // projected direction whenever the 40 px step is at least PULL_HANDLE_DIR_PX long, at the upright handle's RATE (azLen / wpp - today's
+      // speed in exactly these cases: following the projection would run up to 18 x faster, measured at Depth 10 of the C8 check scene); the
+      // direction is still taken at the press. Upright only with no measurable direction (a camera square to the axis under Orthographic /
+      // Oblique; a foot at the centre of a perspective view), as before. Above the line: the old numbers.
+      if (lenPx >= PULL_HANDLE_DIR_PX) return { f0, Fw, sdir: [(f1[0] - f0[0]) * S / lenPx, (f1[1] - f0[1]) * S / lenPx], pxPerUnit: azLen / wpp, upright: false, S };
+      return { f0, Fw, sdir: [0, -1], pxPerUnit: azLen / wpp, upright: true, S };   // the axis points at the eye: pull straight up the screen
     };
     const _shape3dBeginDepthDrag = (event) => {
       const obj = _shape3dHandleTarget(); if (!obj) return false;
@@ -23798,19 +23839,11 @@
     };
     const _spiralHeightNow = () => { const e = document.getElementById('snfHeight'), v = e ? parseFloat(e.value) : NaN; return Number.isFinite(v) ? fromDisplay(v) : 0; };
     const _spiralHandleScreen = (obj, vpMatrix) => {
-      const S = getViewScale(), is2D = isIn2DMode(obj);
+      const is2D = isIn2DMode(obj);
       const vp = is2D ? VP_2D : (vpMatrix || matrixMultiply(activeCamera.createProjectionMatrix(), activeCamera.createViewMatrix()));
       const Wm = obj.getWorldMatrix(), N = _primFrame(obj).n, H = _spiralHeightNow();   // v20261123w the spiral's own normal (PRIMITIVE FRAME), not the live workplane's
       const Fw = transformVertex([N[0] * H, N[1] * H, N[2] * H], Wm).slice(0, 3), F1 = transformVertex([N[0] * (H + 1), N[1] * (H + 1), N[2] * (H + 1)], Wm).slice(0, 3);
-      const az = vectorSubtract(F1, Fw), azLen = vectorLength(az);
-      if (!(azLen > 1e-12)) return null;
-      const wpp = is2D ? 1 / (BASE_DISPLAY_SCALE * S) : worldPerPixelAt(Fw, vectorLength(vectorSubtract(Fw, activeCamera.position)));   // v20261128a (F2): the paper-parallel step at the point under a perspective camera (every one since v20261128b); = getPixelToWorldFactor under Orthographic / Oblique
-      const P = (q) => { const t = transformVertex(q, vp); return t ? [(t[0] * FRAME_SIZE) / 2, (-t[1] * FRAME_SIZE) / 2] : null; };
-      const f0 = P(Fw); if (!f0) return null;
-      const eps = wpp * 40, f1 = P(vectorAdd(Fw, vectorScale(az, eps / azLen)));
-      const lenPx = f1 ? Math.hypot(f1[0] - f0[0], f1[1] - f0[1]) * S : 0;
-      if (lenPx >= 40 * SHAPE3D_HANDLE_FLAT) return { f0, sdir: [(f1[0] - f0[0]) * S / lenPx, (f1[1] - f0[1]) * S / lenPx], pxPerUnit: lenPx / eps * azLen, upright: false, S };
-      return { f0, sdir: [0, -1], pxPerUnit: azLen / wpp, upright: true, S };   // the axis points at the eye: pull straight up the screen
+      return _pullHandleGeo(Fw, vectorSubtract(F1, Fw), vp, is2D);   // ONE PULL-HANDLE GEOMETRY (v20261207zb, C8)
     };
     const _spiralBeginHeightDrag = (event) => {
       const obj = _spiralHandleTarget(); if (!obj) return false;
@@ -23951,15 +23984,7 @@
       const m = _wpPullModel(wp.grid, pk.ab);
       const wp1 = workplaneModelMatrix(activeWorkplane.mode, activeWorkplane.offset + 1); if (!wp1) return null;
       const Fw = transformVertex(m, wp.modelMat).slice(0, 3), F1 = transformVertex(m, wp1.modelMat).slice(0, 3);
-      const az = vectorSubtract(F1, Fw), azLen = vectorLength(az);   // the world step of one unit of Offset at the corner
-      if (!(azLen > 1e-12)) return null;
-      const S = getViewScale();
-      const wpp = worldPerPixelAt(Fw, vectorLength(vectorSubtract(Fw, activeCamera.position)));
-      const f0 = P(Fw); if (!f0) return null;
-      const eps = wpp * 40, f1 = P(vectorAdd(Fw, vectorScale(az, eps / azLen)));
-      const lenPx = f1 ? Math.hypot(f1[0] - f0[0], f1[1] - f0[1]) * S : 0;
-      if (lenPx >= 40 * SHAPE3D_HANDLE_FLAT) return { f0, Fw, sdir: [(f1[0] - f0[0]) * S / lenPx, (f1[1] - f0[1]) * S / lenPx], pxPerUnit: lenPx / eps * azLen, upright: false, S };
-      return { f0, Fw, sdir: [0, -1], pxPerUnit: azLen / wpp, upright: true, S };   // the normal points at the eye: pull straight up the screen
+      return _pullHandleGeo(Fw, vectorSubtract(F1, Fw), vpMatrix, false);   // the world step of one unit of Offset at the corner; ONE PULL-HANDLE GEOMETRY (v20261207zb, C8)
     };
     const _wpPullShown = () => WP_PULL.ON && !!activeWorkplane && !activeWorkplane.lock && gridOpacity > 0;
     // Drawn every frame from render() after the grid; wp = workplaneModelMatrix() while the grid AND the guides show, else null (hidden).
@@ -26469,6 +26494,13 @@
     // MEASURED before the fix, group ry=90: a +10 X drag moved the child
     // -10 in Z. Parentless objects return the delta unchanged, so every
     // pre-existing drag is bit-identical.
+    // (v20261207zd, C7) what a body / vertex drag moved, notified: the vertices' objects (selectedVertices, else selectedVertexInfo's) or
+    // the selected objects - notifyPathUpdated clears their arc-length and frame caches and marks the scene dirty. The deleted first
+    // 'translate' chain did this on every move; the chain that does the writing now does it.
+    const _dragNotify = () => {
+      if (selectedVertexInfo) { const objs = new Set((selectedVertices && selectedVertices.length ? selectedVertices : [selectedVertexInfo]).map(v => v.object)); objs.forEach(o => o && notifyPathUpdated(o)); }
+      else (selectedObjects.length ? selectedObjects : (selectedObject ? [selectedObject] : [])).forEach(o => notifyPathUpdated(o));
+    };
     const _worldDeltaToParent = (obj, wd) => {
       if (!obj || !obj.parent || !wd) return wd;
       const inv = matrixInverse(obj.parent.getWorldMatrix());
@@ -26580,6 +26612,27 @@
       }
       return matrixMultiply(VP_2D, m);
     };
+    // THE MATRIX FOR AN OBJECT'S WORLD POINTS (v20261207ze, PLAN-engine-consolidation-261206 C10): where a WORLD point of obj (its anchor,
+    // ScaleSize's box, a key of its motion path through its parent's matrix) is DRAWN. No 2D Mode: vp. Under 2D Mode the draw replaces the
+    // chain at the nearest flagged node (resolveObjectMVP), so the node's ancestors are not drawn: drawn = VP_2D . inverse(the node's
+    // parent's world) . world. The overlays used VP_2D on the world point - right only for a 2D node at the top: a 2D Mode path inside a
+    // group moved by (2, 0.5) drew at frame (50, 0) while its motion path started at (250, -50) and the Scale tool's live box sat 50 below
+    // (measured on v20261207zd). Exactly VP_2D for a 2D node with no parent. An overlay of an object's world points reads this.
+    const resolveWorldMVP = (obj, vpMatrix) => {
+      let node = null;
+      for (let o = obj; o; o = o.parent) { if (o.mode2D) { node = o; break; } }
+      if (!node) return vpMatrix;
+      if (!node.parent || !node.parent.getWorldMatrix) return VP_2D;
+      const inv = matrixInverse(node.parent.getWorldMatrix());
+      return inv ? matrixMultiply(VP_2D, inv) : VP_2D;
+    };
+    // A POINT AS A HIT TEST SEES IT (v20261207zf, PLAN-engine-consolidation-261206 C11): p (in M's space) -> [x, y] in frame units, or null
+    // when it is not seen - behind a perspective eye or outside NearClip's guard pyramid (NearClip.tv). transformVertex alone answers a
+    // point behind the eye at its MIRRORED place, so a pick took it there: measured on v20261207ze, the eye pushed in among a square's
+    // corners - the A tool's marquee drawn round a corner's mirror selected that corner (behind the eye), a press there grabbed it, and the
+    // motion path's pickers answered a sample behind the eye. Under Orthographic / Oblique / VP_2D NearClip is not active: the old numbers.
+    // A pick (a marquee, a press, a nearest-point search, a snap candidate) reads this; the drawers have their own NearClip rules.
+    const framePxSeen = (p, M) => { const t = NearClip.tv(p, M); return t ? [(t[0] * FRAME_SIZE) / 2, (-t[1] * FRAME_SIZE) / 2] : null; };
     // Mouse (client px) → 2D-Mode world point (internal units) at a given z.
     // Inverse of VP_2D + the mainGroup viewport transform. Drag handlers use
     // this to fabricate a straight-down "ray" ({origin: mouseToFrame2D(x, y,
@@ -46313,8 +46366,13 @@
         const inside = (pt, poly) => { let w = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < (b[0] - a[0]) * (pt[1] - a[1]) / (b[1] - a[1]) + a[0]) w = !w; } return w; };
         for (const B of R) { let bb = [Infinity, Infinity, -Infinity, -Infinity]; for (const q of B) { bb = [Math.min(bb[0], q[0]), Math.min(bb[1], q[1]), Math.max(bb[2], q[0]), Math.max(bb[3], q[1])]; } if (!this._ovl(bb, ab)) continue;
           for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) if (cross(A[i], A[(i + 1) % A.length], B[j], B[(j + 1) % B.length])) return true;
-          if (inside(A[0], B) || inside(B[0], A)) return true; }
-        return false;
+          if (inside(B[0], A)) return true; }
+        // (v20261207zi, PLAN-engine-consolidation-261206 C24) A's point is tested against EVERY ring of the face, even-odd - a HOLE is a hole. Tested
+        // ring by ring, a sticker lying in the hole of a solid's face (coplanar with it) was "inside" the face's outer ring: a stack of one, and
+        // the picture changed (measured on v20261207zh: an extruded square ring, a flat square in its hole on the cap's plane - stacked from three
+        // cameras, each picture differing from the one without the stack). No crossing and no ring's point inside A: A's point decides.
+        let w = false; for (const B of R) if (inside(A[0], B)) w = !w;
+        return w;
       },
       CARRY_PIECES: true,        // (v20261123zd, S2) a light's shadow piece on a member paints directly after it; false = S1's order (the probe's control)
       stats: { stacks: 0, members: 0, layerConflict: 0 },
@@ -74452,7 +74510,6 @@
             const ptSize = vps.size ?? 5.0;
             const ptColor = vps.color || '#0000ff';
             const ptShape = vps.shape || 'circle';
-            const halfSize = ptSize / 2;
 
             this.subPathData.forEach(subPath => {
               const endIndex = subPath.start + subPath.count;
@@ -74474,22 +74531,8 @@
                 const sx = (tv[0] * FRAME_SIZE) / 2;
                 const sy = (-tv[1] * FRAME_SIZE) / 2;
 
-                let el;
-                if (ptShape === 'square') {
-                  el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-                  el.setAttribute('x', sx - halfSize);
-                  el.setAttribute('y', sy - halfSize);
-                  el.setAttribute('width', ptSize);
-                  el.setAttribute('height', ptSize);
-                } else {
-                  el = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-                  el.setAttribute('cx', sx);
-                  el.setAttribute('cy', sy);
-                  el.setAttribute('r', halfSize);
-                }
-                el.setAttribute('fill', ptColor);
-                el.setAttribute('stroke', 'none');
-
+                const el = _pointMark(ptShape, ptSize, ptColor, sx, sy);   // DRAW POINTS (v20261207za, C18): the one builder
+                if (!el) continue;
                 this.sidesGroup.appendChild(el);
               }
             });
@@ -78518,7 +78561,6 @@
               const ptSize = _numOr(ss.pointSize, 5.0);
               const ptColor = ss.pointColor || '#0000ff';
               const ptShape = ss.pointShape || 'circle';
-              const halfSize = ptSize / 2;
 
               for (const u of uStations) {
                 const frame = SurfaceMapper.getFrameAtU(railPath._frameData, u);
@@ -78538,21 +78580,8 @@
                     const sx = (tpt[0] * FRAME_SIZE) / 2;
                     const sy = (-tpt[1] * FRAME_SIZE) / 2;
 
-                    let el;
-                    if (ptShape === 'square') {
-                      el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-                      el.setAttribute('x', sx - halfSize);
-                      el.setAttribute('y', sy - halfSize);
-                      el.setAttribute('width', ptSize);
-                      el.setAttribute('height', ptSize);
-                    } else {
-                      el = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-                      el.setAttribute('cx', sx);
-                      el.setAttribute('cy', sy);
-                      el.setAttribute('r', halfSize);
-                    }
-                    el.setAttribute('fill', ptColor);
-                    el.setAttribute('stroke', 'none');
+                    const el = _pointMark(ptShape, ptSize, ptColor, sx, sy);   // DRAW POINTS (v20261207za, C18): the one builder
+                    if (!el) continue;
                     faceList.push({ element: el, z: tpt[2] });
                   }
                 }
@@ -79086,7 +79115,6 @@
             const ptSize = _numOr(ss.pointSize, 5.0);
             const ptColor = ss.pointColor || '#0000ff';
             const ptShape = ss.pointShape || 'circle';
-            const halfSize = ptSize / 2;
 
             for (let i = 0; i < gridRows; i++) {
               for (let j = 0; j <= divsV; j++) {
@@ -79104,22 +79132,8 @@
                   zVal = tpt[2];
                 }
 
-                let el;
-                if (ptShape === 'square') {
-                  el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-                  el.setAttribute('x', sx - halfSize);
-                  el.setAttribute('y', sy - halfSize);
-                  el.setAttribute('width', ptSize);
-                  el.setAttribute('height', ptSize);
-                } else {
-                  el = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-                  el.setAttribute('cx', sx);
-                  el.setAttribute('cy', sy);
-                  el.setAttribute('r', halfSize);
-                }
-                el.setAttribute('fill', ptColor);
-                el.setAttribute('stroke', 'none');
-
+                const el = _pointMark(ptShape, ptSize, ptColor, sx, sy);   // DRAW POINTS (v20261207za, C18): the one builder
+                if (!el) continue;
                 faceList.push({ element: el, z: zVal });
               }
             }
@@ -82283,7 +82297,6 @@
             const ptSize = _numOr(ls.pointSize, 5.0);
             const ptColor = ls.pointColor || '#0000ff';
             const ptShape = ls.pointShape || 'circle';
-            const halfSize = ptSize / 2;
 
             for (let li = 0; li <= layerCount; li++) {
               const s = li / layerCount;
@@ -82294,21 +82307,8 @@
                   if (!sc) continue;
                   if (_NC && !(sc.w > _NCE)) continue;   // NEAR CLIP (v20261123l, N5c): no dot for a point behind the eye
 
-                  let el;
-                  if (ptShape === 'square') {
-                    el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-                    el.setAttribute('x', sc.x - halfSize);
-                    el.setAttribute('y', sc.y - halfSize);
-                    el.setAttribute('width', ptSize);
-                    el.setAttribute('height', ptSize);
-                  } else {
-                    el = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-                    el.setAttribute('cx', sc.x);
-                    el.setAttribute('cy', sc.y);
-                    el.setAttribute('r', halfSize);
-                  }
-                  el.setAttribute('fill', ptColor);
-                  el.setAttribute('stroke', 'none');
+                  const el = _pointMark(ptShape, ptSize, ptColor, sc.x, sc.y);   // DRAW POINTS (v20261207za, C18): the one builder
+                  if (!el) continue;
                   faceList.push({ element: el, z: sc.z });
                 }
               }
@@ -82640,7 +82640,6 @@
           const ptSize = _numOr(ls.pointSize, 5.0);
           const ptColor = ls.pointColor || '#0000ff';
           const ptShape = ls.pointShape || 'circle';
-          const halfSize = ptSize / 2;
           for (let si2 = 0; si2 < numSubpaths; si2++) {
             for (let i = 0; i <= segments; i++) {
               const section = crossSectionsAll[si2][i];
@@ -82648,21 +82647,8 @@
                 const sc = toScreen(section[j]);
                 if (!sc) continue;
                 if (_NC && !(sc.w > _NCE)) continue;   // NEAR CLIP (v20261123l, N5c)
-                let el;
-                if (ptShape === 'square') {
-                  el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-                  el.setAttribute('x', sc.x - halfSize);
-                  el.setAttribute('y', sc.y - halfSize);
-                  el.setAttribute('width', ptSize);
-                  el.setAttribute('height', ptSize);
-                } else {
-                  el = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-                  el.setAttribute('cx', sc.x);
-                  el.setAttribute('cy', sc.y);
-                  el.setAttribute('r', halfSize);
-                }
-                el.setAttribute('fill', ptColor);
-                el.setAttribute('stroke', 'none');
+                const el = _pointMark(ptShape, ptSize, ptColor, sc.x, sc.y);   // DRAW POINTS (v20261207za, C18): the one builder
+                if (!el) continue;
                 faceList.push({ element: el, z: sc.z });
               }
             }
@@ -85209,7 +85195,7 @@
       const gizmo2D = _gzRefObj ? isIn2DMode(_gzRefObj) : false;
 
       const modelMatrix = matrixMultiply(T, R);
-      const gizmoMVPMatrix = matrixMultiply(gizmo2D ? VP_2D : vpMatrix, modelMatrix);
+      const gizmoMVPMatrix = matrixMultiply(gizmo2D ? resolveWorldMVP(_gzRefObj, vpMatrix) : vpMatrix, modelMatrix);   // C10 (v20261207ze): the gizmo's WORLD anchor, as the object is drawn (a 2D Mode node under a moved parent)
 
       // --- Constant Screen-Size Gizmo ---
       // Compute a scale factor so the gizmo always occupies ~DESIRED_PIXEL_SIZE pixels on screen
@@ -86021,11 +86007,11 @@
 
         for (let i = 0; i < obj.localVertices.length; i++) {
           const localVert = obj.localVertices[i];
-          const tv = transformVertex(localVert, mvpMatrix);
-          if (!tv) continue;
+          const fp = framePxSeen(localVert, mvpMatrix);   // C11 (v20261207zf): a vertex behind the eye is not under the pointer
+          if (!fp) continue;
 
-          const screenX = (tv[0] * FRAME_SIZE) / 2;
-          const screenY = (-tv[1] * FRAME_SIZE) / 2;
+          const screenX = fp[0];
+          const screenY = fp[1];
 
           const dist = Math.sqrt((svgMouseX - screenX) ** 2 + (svgMouseY - screenY) ** 2);
 
@@ -86430,7 +86416,7 @@
       for (const obj of objs) {
         const tr = _tlTravelSamples(obj); if (!tr) continue;
         const W = obj.parent && obj.parent.getWorldMatrix ? obj.parent.getWorldMatrix() : null;
-        const M = isIn2DMode(obj) ? VP_2D : vpMatrix;
+        const M = resolveWorldMVP(obj, vpMatrix);   // C10 (v20261207ze): a 2D Mode node under a moved parent
         // the overlay group's units, as drawPathHighlight's: (x, -y) x FRAME_SIZE / 2 of the projected point; the group is scaled by mainScale,
         // so a size in screen pixels is px / mainScale (the gizmo's own convention)
         const scr = (p) => { const w = W ? transformVertex(p, W) : p; const v = w && NearClip.tv([w[0], w[1], w[2]], M);   /* NEAR CLIP (v20261123e) */ return v ? [v[0] * FRAME_SIZE / 2, -v[1] * FRAME_SIZE / 2] : null; };
@@ -86838,8 +86824,8 @@
       const W = obj.parent && obj.parent.getWorldMatrix ? obj.parent.getWorldMatrix() : null;
       const svgEl = document.getElementById('svgContainer'); const pt = svgEl.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
       const loc = pt.matrixTransform((pathHighlightGroup.getScreenCTM() || svgEl.getScreenCTM()).inverse());
-      const M = isIn2DMode(obj) ? VP_2D : _travelVp; if (!M) return null;
-      const dist = (p) => { const w = W ? transformVertex(p, W) : p; const v = w && transformVertex([w[0], w[1], w[2]], M); return v ? Math.hypot(v[0] * FRAME_SIZE / 2 - loc.x, -v[1] * FRAME_SIZE / 2 - loc.y) : Infinity; };
+      const M = _travelVp ? resolveWorldMVP(obj, _travelVp) : null; if (!M) return null;   // C10 (v20261207ze)
+      const dist = (p) => { const w = W ? transformVertex(p, W) : p; const v = w && framePxSeen([w[0], w[1], w[2]], M); return v ? Math.hypot(v[0] - loc.x, v[1] - loc.y) : Infinity; };   // C11 (v20261207zf)
       let best = null, bd = Infinity;
       for (let j = 0; j < tr.keys.length - 1; j++) {
         const fa = tr.keys[j], fb = tr.keys[j + 1], sp = _tlPosSpatial(id, fa, fb);
@@ -87208,8 +87194,8 @@
       const svgEl = document.getElementById('svgContainer'); const pt = svgEl.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
       const loc = pt.matrixTransform((pathHighlightGroup.getScreenCTM() || svgEl.getScreenCTM()).inverse());
       let best = null, bd = Infinity;
-      const M = isIn2DMode(obj) ? VP_2D : _travelVp;
-      for (const q of tr.samples) { const w = W ? transformVertex(q.p, W) : q.p; const v = w && M && transformVertex([w[0], w[1], w[2]], M); if (!v) continue; const dd = Math.hypot(v[0] * FRAME_SIZE / 2 - loc.x, -v[1] * FRAME_SIZE / 2 - loc.y); if (dd < bd) { bd = dd; best = q.f; } }
+      const M = _travelVp ? resolveWorldMVP(obj, _travelVp) : null;   // C10 (v20261207ze)
+      for (const q of tr.samples) { const w = W ? transformVertex(q.p, W) : q.p; const v = w && M && framePxSeen([w[0], w[1], w[2]], M); if (!v) continue; const dd = Math.hypot(v[0] - loc.x, v[1] - loc.y);   /* C11 (v20261207zf) */ if (dd < bd) { bd = dd; best = q.f; } }
       return best;
     };
     // THE KEY DRAG (v20261115y, D-M2 a). Armed at the press with the key's world point K (the square's point: the key's position plus
@@ -92033,7 +92019,7 @@
         span = { kind: 'linear', sp: (o.subPathData || []).find(q => g.s >= q.start && g.s < q.start + q.count) || null, aIdx: g.s, closure: !!g.close, cps: [a, L(1 / 3), L(2 / 3), b], face: true };
       }
       const vpM = matrixMultiply(activeCamera.createProjectionMatrix(), activeCamera.createViewMatrix()), mvp = resolveObjectMVP(o, vpM), vs = getViewScale();
-      const S = span.cps.map(q => { const tv = transformVertex(q, mvp); return tv ? [(tv[0] * FRAME_SIZE / 2) * vs + width / 2 + CANVAS_OFFSET_X, (-tv[1] * FRAME_SIZE / 2) * vs + height / 2 + CANVAS_OFFSET_Y] : null; });
+      const S = span.cps.map(q => { const fp = framePxSeen(q, mvp); return fp ? [fp[0] * vs + width / 2 + CANVAS_OFFSET_X, fp[1] * vs + height / 2 + CANVAS_OFFSET_Y] : null; });   // C11 (v20261207zf)
       let bt = 0.5;
       if (!S.some(q => !q)) { let bd = Infinity; for (let i = 0; i <= 48; i++) { const u = i / 48, w = 1 - u, k = [w * w * w, 3 * w * w * u, 3 * w * u * u, u * u * u];
         const x = k[0] * S[0][0] + k[1] * S[1][0] + k[2] * S[2][0] + k[3] * S[3][0], y = k[0] * S[0][1] + k[1] * S[1][1] + k[2] * S[2][1] + k[3] * S[3][1];
@@ -92534,9 +92520,9 @@
       const viewScale = getViewScale();
       const tX = width / 2 + CANVAS_OFFSET_X, tY = height / 2 + CANVAS_OFFSET_Y;
       const toScreen = (p) => {
-        const tv = transformVertex(p, mvp);
-        if (!tv) return null;
-        return { x: (tv[0] * FRAME_SIZE / 2) * viewScale + tX, y: (-tv[1] * FRAME_SIZE / 2) * viewScale + tY };
+        const fp = framePxSeen(p, mvp);   // C11 (v20261207zf): a span with a point behind the eye is not hit (it is skipped below)
+        if (!fp) return null;
+        return { x: fp[0] * viewScale + tX, y: fp[1] * viewScale + tY };
       };
       const N = 24;
       let best = null;
@@ -111442,123 +111428,6 @@
         updatePropertiesPanel();
         if (typeof updateRotateToolUI === 'function') updateRotateToolUI();
         requestRender();
-      } else if (dragMode === 'translate' || dragMode === 'translate-radial') {
-        // Generic Translation (Free Drag or Axis constrained by Key)
-        const sensitivity = TRUCK_SPEED;
-
-        let moveVec = [0, 0, 0];
-
-        // 2D MODE (v20260727c): exact frame-space mapping — mouse px →
-        // internal units, no camera, Z locked (inert axis).
-        const subj2D = isIn2DMode(selectedVertexInfo ? selectedVertexInfo.object : selectedObject);
-        if (subj2D) {
-          const s2d = 1 / (BASE_DISPLAY_SCALE * (getViewScale()));
-          if (lockedAxis === 'x') moveVec = [deltaX * s2d, 0, 0];
-          else if (lockedAxis === 'y') moveVec = [0, -deltaY * s2d, 0];
-          else if (lockedAxis === 'z') moveVec = [0, 0, 0];
-          else moveVec = [deltaX * s2d, -deltaY * s2d, 0];
-        } else if (lockedAxis === 'z') {
-          moveVec = [0, 0, -deltaY * sensitivity];
-        } else if (lockedAxis === 'x') {
-          moveVec = [deltaX * sensitivity, 0, 0];
-        } else if (lockedAxis === 'y') {
-          moveVec = [0, -deltaY * sensitivity, 0];
-        } else {
-          // Free move relative to camera plane
-          const forward = activeCamera.paperFwd();
-          const camRight = vectorNormalize(vectorCross(forward, activeCamera.paperUp()));
-          const camUp = activeCamera.paperUp();
-          const depth = selectedObject ? vectorLength(vectorSubtract(selectedObject.position, activeCamera.position)) : 10;
-          const scale = worldPerPixelAt(selectedObject ? selectedObject.position : null, depth);   // v20261128a (F2): the paper-parallel step at the point under a perspective camera (every one since v20261128b); = getPixelToWorldFactor under Orthographic / Oblique
-
-          const [_rdx, _rdy] = unrollScreenDelta(deltaX, deltaY);   // ROLL R2 (v20261115o)
-          const rightMove = vectorScale(camRight, _rdx * scale);
-          const upMove = vectorScale(camUp, -_rdy * scale);
-          moveVec = vectorAdd(rightMove, upMove);
-        }
-
-        // (The "Restrict to Workplane" projection that stood here was retired in
-        // v20260915h with its twin in the second 'translate' chain - the plane is
-        // FreeDragPlane's decision now. This chain's free-move arithmetic is
-        // overwritten by that second chain every move anyway; measured in
-        // PLAN-drag-readout S2.)
-
-        // Snap to point (post-process on incremental translate; 2D skips —
-        // frame space can't be compared through the camera projection)
-        if (!subj2D && Snap.points() && _snapTargetCache) {
-          const _vpM = matrixMultiply(activeCamera.createProjectionMatrix(), activeCamera.createViewMatrix());
-          if (selectedVertexInfo) {
-            // Vertex snap: compute candidate vertex world position
-            const _obj = selectedVertexInfo.object;
-            const _localV = _obj.localVertices[selectedVertexInfo.vertexIndex];
-            const _invRot = _vertexDeltaMatrix(_obj);
-            if (_invRot) {
-              const _localDelta = vectorApplyMatrix(moveVec, _invRot);
-              const _candidateLocal = vectorAdd(_localV, _localDelta);
-              const _worldMatrix = _obj.getWorldMatrix();
-              const _candidateWorld = pointApplyMatrix(_candidateLocal, _worldMatrix);
-              const _snappedWorld = trySnapToPoint(_candidateWorld, _vpM);
-              // Convert snap delta back to world-space moveVec
-              const _currentWorld = pointApplyMatrix(_localV, _worldMatrix);
-              moveVec = vectorSubtract(_snappedWorld, _currentWorld);
-            }
-          } else if (selectedObject) {
-            const _candidatePos = vectorAdd(selectedObject.position, moveVec);
-            const _snappedPos = trySnapToPoint(_candidatePos, _vpM);
-            moveVec = vectorSubtract(_snappedPos, selectedObject.position);
-          }
-        }
-
-        if (selectedVertexInfo) {
-          const invRot = _vertexDeltaMatrix(selectedVertexInfo.object);
-          if (invRot) {
-            const localDelta = vectorApplyMatrix(moveVec, invRot);
-            const v = selectedVertexInfo.object.localVertices[selectedVertexInfo.vertexIndex];
-
-            // Note: Ideally we want += delta behavior. 
-            // But moveVec is calculated from deltaX/deltaY (per frame). So += is correct.
-            selectedVertexInfo.object.localVertices[selectedVertexInfo.vertexIndex] = vectorAdd(v, localDelta);
-
-            if (selectedVertices.length > 0) {
-              selectedVertices.forEach(sv => {
-                if (sv !== selectedVertexInfo) { // Avoid double apply? selectedVertexInfo is in list?
-                  const invR = _vertexDeltaMatrix(sv.object);
-                  const lDelta = vectorApplyMatrix(moveVec, invR);
-                  sv.object.localVertices[sv.vertexIndex] = vectorAdd(sv.object.localVertices[sv.vertexIndex], lDelta);
-                }
-              });
-              const involvedObjects = new Set(selectedVertices.map(sv => sv.object));
-              involvedObjects.forEach(obj => notifyPathUpdated(obj));
-            } else {
-              notifyPathUpdated(selectedVertexInfo.object);
-            }
-          }
-        } else if (selectedObject) {
-          // v20260807p: moveVec is a WORLD per-frame delta and `position` is
-          // parent-relative, so it has to be rotated into the parent's frame.
-          // No-op at the root. THIS IS THE SECOND TRANSLATE HANDLER — onMouseMove
-          // has two dispatch chains that both answer dragMode 'translate', and a
-          // position-write trap showed them alternating frame by frame, so a fix
-          // applied to only one of them silently does nothing.
-          // v20260807r: MOVE EACH SELECTED OBJECT EXACTLY ONCE. This used to
-          // write the primary and THEN loop over selectedObjects — which
-          // CONTAINS the primary (setSelectedObject pushes it, and the only
-          // other assignment picks a member of the list), so the primary got
-          // the delta twice under multi-select. Latent rather than visible:
-          // the other translate chain rewrites every position ABSOLUTELY from
-          // dragStartPos in the same event and runs second, so it overwrote
-          // the doubled value every frame. Measured before the fix, a
-          // two-object drag moved both by an identical 1.116 — the defect was
-          // real in the arithmetic and invisible in the result. Fixed anyway:
-          // the masking depends entirely on the two chains' order, and these
-          // two are redundant enough that one may well be deleted one day.
-          const _movers = (selectedObjects.length > 1) ? selectedObjects : [selectedObject];
-          _movers.forEach(obj => {
-            obj.position = vectorAdd(obj.position, _worldDeltaToParent(obj, moveVec));
-            notifyPathUpdated(obj);
-          });
-        }
-        updatePropertiesPanel();
       } else if (dragMode === 'shear') {
         if (!selectedObject) return;
         // Drag along the MOVED axis of the pair — the one the handle names. `lockedAxis`
@@ -113204,6 +113073,14 @@
         }
 
       } else if (dragMode === 'translate') {
+        // THE ONE 'translate' CHAIN (v20261207zd, PLAN-engine-consolidation-261206 C7). A second branch, in the first if/else chain of this
+        // function, answered 'translate' / 'translate-radial' too: per event (the delta from the last event; world X / Y / Z x TRUCK_SPEED
+        // under a lock; its own point snap) - and this one rewrote every position and vertex ABSOLUTELY from the press in the same event,
+        // so its result never stood ("redundant enough that one may well be deleted one day", v20260807r). It stood once: v20260904g, the
+        // D drag of a 2D subject ran away when the radial branch below returned early. It is deleted (its text: _bkup/dim_20261207zc.html).
+        // The one thing it did that this chain did not: notifyPathUpdated on what moved (a path's arc-length and frame caches - a Sweep
+        // rail, a Spline Flow target - and the dirty mark); _dragNotify below does it now (measured: a Sweep follows its rail mid-drag with or
+        // without it - the draw re-reads the rail - so it is kept as the deleted chain left the caches, not as a fix).
         const subject = selectedVertexInfo || selectedObject;
         if (!subject) return;
 
@@ -113351,6 +113228,7 @@
             }
           });
         }
+        _dragNotify();   // C7: what the deleted first chain did
         updatePropertiesPanel();
         updateMoveToolUI(); // Live Update for Free Drag
       } else if (dragMode === 'translate-radial') {
@@ -113423,6 +113301,7 @@
             }
           });
         }
+        _dragNotify();   // C7
         updatePropertiesPanel();
         updateMoveToolUI(); // Live Update
       }
@@ -113881,11 +113760,11 @@
               const wm = obj.getWorldMatrix();   // v20261030a: the selected vertices' world points (v20261016n deleted the declaration and kept this reader)
 
               for (let i = 0; i < obj.localVertices.length; i++) {
-                const tv = transformVertex(obj.localVertices[i], mvpMatrix);
-                if (!tv) continue;
+                const fp = framePxSeen(obj.localVertices[i], mvpMatrix);   // C11 (v20261207zf): a vertex behind the eye is not in the marquee
+                if (!fp) continue;
 
-                const sx = (tv[0] * FRAME_SIZE) / 2;
-                const sy = (-tv[1] * FRAME_SIZE) / 2;
+                const sx = fp[0];
+                const sy = fp[1];
 
                 const pt = svgContainer.createSVGPoint();
                 pt.x = sx;
@@ -119769,7 +119648,7 @@
           const el = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.style.pointerEvents = 'none'; g.appendChild(e); return e; };
           const px = (n) => n / scale;
           const is2D = typeof isIn2DMode === 'function' && isIn2DMode(obj);
-          const P = (p) => { const t = NearClip.tv(p, is2D ? VP_2D : vpMatrix); return t ? [(t[0] * FRAME_SIZE) / 2, (-t[1] * FRAME_SIZE) / 2] : null; };
+          const P = (p) => { const t = NearClip.tv(p, resolveWorldMVP(obj, vpMatrix)); return t ? [(t[0] * FRAME_SIZE) / 2, (-t[1] * FRAME_SIZE) / 2] : null; };   // C10 (v20261207ze)
           const centre = getPivotAnchorWorld(obj);                                               // live: a group orbit moves the leader, and the gizmo with it
           const wpp = is2D ? 1 / (BASE_DISPLAY_SCALE * getViewScale()) : worldPerPixelAt(centre, Math.max(vectorLength(vectorSubtract(centre, activeCamera.position)), 1e-6));   // v20261128a (F2): the paper-parallel step at the point under a perspective camera (every one since v20261128b); = getPixelToWorldFactor under Orthographic / Oblique
           const gsz = (selectionGizmoElements.colors && selectionGizmoElements.colors.gizmoSize) || 60;
@@ -119899,7 +119778,7 @@
           const el = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.style.pointerEvents = 'none'; g.appendChild(e); return e; };
           const px = (n) => n / scale;
           const r = (obj._s3Radius !== undefined) ? obj._s3Radius : _shape3dReadRadius();
-          const M = matrixMultiply(isIn2DMode(obj) ? VP_2D : vpMatrix, obj.getWorldMatrix());
+          const M = resolveObjectMVP(obj, vpMatrix);
           const P = (p) => { const t = NearClip.tv(p, M); return t ? [(t[0] * FRAME_SIZE) / 2, (-t[1] * FRAME_SIZE) / 2] : null; };
           const zc = zAt !== undefined ? zAt : (obj._s3Land ? r : 0);   // (v20261004e) a landed sphere's centre is r up its axis (local +z, the plane normal)
           const c = P([0, 0, zc]), q = P([r, 0, zc]); if (!c || !q) return;
@@ -119951,7 +119830,7 @@
           const el = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.style.pointerEvents = 'none'; g.appendChild(e); return e; };
           const px = (n) => n / scale;
           const dm = _shape3dDims(obj), dir = _shape3dDir(obj), w = dm.width, h = dm.height, d = dm.depth;
-          const M = matrixMultiply(isIn2DMode(obj) ? VP_2D : vpMatrix, obj.getWorldMatrix());
+          const M = resolveObjectMVP(obj, vpMatrix);
           const P = (p) => { const t = NearClip.tv(p, M); return t ? [(t[0] * FRAME_SIZE) / 2, (-t[1] * FRAME_SIZE) / 2] : null; };
           // v20261003n: the box's z extent from _shape3dZRange - a Path cuboid runs from its profile plane (z = 0) to the handle's face,
           // or both ways when symmetric; a legacy group is centred. The outward test reads from the box's CENTRE.
@@ -120177,7 +120056,7 @@
           const B = D._block(), hw = px(36 + 3), hh = px(12 + 3), G = px(this.GAP_PX);
           const line = (a, b, op, cls, extra) => el('line', Object.assign({ class: cls, x1: a[0], y1: a[1], x2: b[0], y2: b[1] }, ink, { 'stroke-opacity': op }, extra || {}));
           const witness = (p, q, n) => line([p[0] + n[0] * px(3), p[1] + n[1] * px(3)], [q[0] + n[0] * px(5), q[1] + n[1] * px(5)], 0.5, 'drag-dim-witness');
-          const projOf = (obj) => { const M = matrixMultiply(isIn2DMode(obj) ? VP_2D : vpMatrix, obj.getWorldMatrix()); return (q) => { const t = NearClip.tv(q, M); return t ? [(t[0] * FRAME_SIZE) / 2, (-t[1] * FRAME_SIZE) / 2] : null; }; };
+          const projOf = (obj) => { const M = resolveObjectMVP(obj, vpMatrix); return (q) => { const t = NearClip.tv(q, M); return t ? [(t[0] * FRAME_SIZE) / 2, (-t[1] * FRAME_SIZE) / 2] : null; }; };
           if (sh) {
             // THE SHAPE'S PLANE IS THE WORKPLANE'S (v20261122k; owner: "in some workplane orientation the ry is measuring but displayed on a
             // wrong axis"). updatePolygonGeometry lays the points along getGridBasis()'s u and v - world vectors, the object unrotated - so
@@ -120308,7 +120187,7 @@
               // where it leaves the pyramid (cut in clip space, NearClip.segment); a seat that fits neither outside nor inside the circle slides
               // back along its OWN ray from the centre to the last place it fits - still a function of R alone. Every sample inside the guard and
               // every seat on the canvas: the old strings and seats exactly. Off = the drawer of v20261124h (the probe's control).
-              const FAR = DragReadout.SPIRAL_FAR, Msp = FAR ? matrixMultiply(isIn2DMode(sp) ? VP_2D : vpMatrix, sp.getWorldMatrix()) : null;
+              const FAR = DragReadout.SPIRAL_FAR, Msp = FAR ? resolveObjectMVP(sp, vpMatrix) : null;
               const scrC = (c) => [((c[0] / c[3]) * FRAME_SIZE) / 2, ((-c[1] / c[3]) * FRAME_SIZE) / 2];
               const toward = (deg) => { const p = P(at(R, deg, H)); if (p || !FAR) return p; const k = NearClip.line(at(0, 0, H), at(R, deg, H), Msp); return k ? [(k.b[0] * FRAME_SIZE) / 2, (-k.b[1] * FRAME_SIZE) / 2] : null; };
               const farD = (vs) => { const C = vs.map(v => NearClip.homP(v, Msp)), s = (c) => { const q = scrC(c); return q[0] + ' ' + q[1]; }; let d = '', on = false; for (let i = 0; i + 1 < C.length; i++) { const r = NearClip.segment(C[i], C[i + 1]); if (!r) { on = false; continue; } if (!on || r[0] > 0) d += 'M' + s(r[0] > 0 ? NearClip.lerp(C[i], C[i + 1], r[0]) : C[i]); d += 'L' + s(r[1] < 1 ? NearClip.lerp(C[i], C[i + 1], r[1]) : C[i + 1]); on = r[1] === 1; } return d; };
@@ -120372,7 +120251,7 @@
           if (sz && D.SCALE_SIZE && D.SCALE_LIVE) {
             const r = ScaleSize.readCached(sz);
             if (r && r.size && r.F && r.Fi) {
-              const M = isIn2DMode(sz) ? VP_2D : vpMatrix, clip = NearClip.active(M), scr = (t) => [(t[0] * FRAME_SIZE) / 2, (-t[1] * FRAME_SIZE) / 2];
+              const M = resolveWorldMVP(sz, vpMatrix), clip = NearClip.active(M),   /* C10 (v20261207ze) */ scr = (t) => [(t[0] * FRAME_SIZE) / 2, (-t[1] * FRAME_SIZE) / 2];
               const Pw = (q) => { const t = NearClip.tv(q, M); return t ? scr(t) : null; }, flat = r.flat;
               const EDGES = DragReadout.boxEdges(flat);
               const edgeD = (cw) => DragReadout.boxPathD(cw, EDGES, M);   // (v20261206zi) lifted: the selection box draws the same edges
@@ -120545,7 +120424,7 @@
           const subs = ScaleSize._subjects().filter(o => { try { return !ScaleSize._kindOne(o); } catch (e) { return false; } });   // _kindOne: the one-object test (whyOf answers "a multi selection" here)
           if (!subs.length) return;
           const twoD = subs.map(o => !!isIn2DMode(o)); if (twoD.some(Boolean) && !twoD.every(Boolean)) return;
-          if (twoD[0]) M = VP_2D;
+          if (twoD[0]) M = resolveWorldMVP(subs[0], M);   // C10 (v20261207ze): the first one's (a selection under one moved group shares it)
           const U = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], e = WorldExtent.unionOf(subs.map(o => WorldExtent.extentOf(o, U)));
           if (!e) return;
           const mx = Math.max(...[0, 1, 2].map(i => e.hi[i] - e.lo[i]));
@@ -120554,7 +120433,7 @@
         } else {
           let r = null; try { r = ScaleSize.readCached(selectedObject); } catch (e) { r = null; }
           if (!r || !r.size || !r.F || !r.Fi) return;
-          M = isIn2DMode(selectedObject) ? VP_2D : vpMatrix; flat = r.flat; for (let k = 0; k < 8; k++) cw.push(ScaleSize.cornerOf(r, k));
+          M = resolveWorldMVP(selectedObject, vpMatrix); flat = r.flat; for (let k = 0; k < 8; k++) cw.push(ScaleSize.cornerOf(r, k));   // C10 (v20261207ze); (v20261207zf) the corner loop, which ze's comment had swallowed
         }
         const d = this.boxPathD(cw, this.boxEdges(flat), M); if (!d) return;
         const e = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -120597,7 +120476,8 @@
         const delta = [now[0] - start[0], now[1] - start[1], now[2] - start[2]];
         const dist = Math.hypot(delta[0], delta[1], delta[2]);
         const is2D = typeof isIn2DMode === 'function' && isIn2DMode(subjObj);
-        const P = (p) => { const t = NearClip.tv(p, is2D ? VP_2D : vpMatrix); return t ? [(t[0] * FRAME_SIZE) / 2, (-t[1] * FRAME_SIZE) / 2] : null; };
+        const M2 = resolveWorldMVP(subjObj, vpMatrix);   // C10 (v20261207ze)
+        const P = (p) => { const t = NearClip.tv(p, M2); return t ? [(t[0] * FRAME_SIZE) / 2, (-t[1] * FRAME_SIZE) / 2] : null; };
         const a = P(start), b = P(now);
         if (!a || !b) return false;
         // DEPTH PILL (v20260921h): a move along the line of sight - see the record above draw()
@@ -133479,18 +133359,41 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
     // objects keep their identity and every field they carry (curve, shoot-on, the shape sig); only `frame` changes; a key that sits where a
     // moved key lands and is not moving itself is replaced, as before - and counted, so the caller can say so (D3). moves: [{ objectName,
     // prop, fromFrame, toFrame }]. Returns the number of keys replaced.
+    // PATH POINTS LIVE AS LONG AS THEIR STRETCH (v20261207zc, PLAN-engine-consolidation-261206 C4). A key's `via` (its path points) and `rm`
+    // (its remap ends) describe the stretch from that key to the NEXT one; tlRemoveKeyframe knew it (a deleted key's points join the stretch
+    // before; a track's last key keeps none - D2), the movers did not: a position key with points dragged past its neighbour kept them, and
+    // the stretch it now starts bent through points that belonged to another (measured on v20261207z: keys 0 (one point 3 units off the line)
+    // and 24, the key at 0 dragged to 30, a key set at 40 - the stretch 30 -> 40 bowed 3.0 units off its line; the key dragged to 30 between
+    // 24 and 48 - the same). On a position track now, after the move: a key keeps its points only while the key after it is the same one
+    // (or the key that took a replaced one's frame) - otherwise its stretch is gone and so are they; and a key REPLACED by a moved one hands
+    // its points to the key that now stands on its frame, when that key's next is the replaced key's next (the same stretch, the same
+    // frames). A rigid move (no key passes another) changes nothing.
     const _tlMoveKeysInPlace = (moves) => {
       const byTrack = new Map();
       for (const m of moves) { const k = m.objectName + '\u0000' + m.prop; if (!byTrack.has(k)) byTrack.set(k, []); byTrack.get(k).push(m); }
       let replaced = 0;
       for (const list of byTrack.values()) {
         const kfs = animationTimeline.tracks.get(list[0].objectName)?.get(list[0].prop); if (!kfs) continue;
+        const isPos = _POS_IDX[list[0].prop] !== undefined;   // C4
+        const nextOf = isPos ? new Map(kfs.map((k, i) => [k, kfs[i + 1] || null])) : null, gone = new Set(), handed = [];   // C4: each key's next, before the move
         const moving = new Map();
         for (const m of list) { const kf = kfs.find(k => k.frame === m.fromFrame); if (kf) moving.set(kf, m.toFrame); }
         const dest = new Set(moving.values());
-        for (let i = kfs.length - 1; i >= 0; i--) { const k = kfs[i]; if (!moving.has(k) && dest.has(k.frame)) { kfs.splice(i, 1); replaced++; } }
+        for (let i = kfs.length - 1; i >= 0; i--) { const k = kfs[i]; if (!moving.has(k) && dest.has(k.frame)) {
+          if (isPos) { gone.add(k); if (Array.isArray(k.via) && k.via.length) handed.push(k); }   // C4
+          kfs.splice(i, 1); replaced++; } }
         for (const [kf, f] of moving) kf.frame = f;
         kfs.sort((a, b) => a.frame - b.frame);
+        if (isPos) for (let i = 0; i < kfs.length; i++) {   // C4: a key whose stretch is gone keeps no points and no remap ends
+          const K = kfs[i]; if (!Array.isArray(K.via) && !Array.isArray(K.rm)) continue;
+          const nb = nextOf.get(K), nn = kfs[i + 1] || null;
+          if (nn && (nn === nb || (nb && gone.has(nb) && nn.frame === nb.frame))) continue;
+          delete K.via; delete K.rm;
+        }
+        if (isPos) for (const B of handed) {   // C4: the replaced key's points to the key on its frame, when it starts the same stretch
+          const i = kfs.findIndex(k => k.frame === B.frame); if (i < 0) continue;
+          if ((kfs[i + 1] || null) === nextOf.get(B)) { kfs[i].via = B.via; delete kfs[i].rm; }
+        }
       }
       return replaced;
     };
@@ -133762,6 +133665,11 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
       for (const r of sel) { const id = r.objectName + '\u0000' + r.prop + '\u0000' + dest(r); if (!byDest.has(id)) byDest.set(id, []); byDest.get(id).push(r); }
       const gone = new Set();
       for (const list of byDest.values()) { if (list.length < 2) continue; list.sort((a, b) => Math.abs(b.frame - plan.anchor) - Math.abs(a.frame - plan.anchor)); for (const r of list.slice(1)) gone.add(r.kf); }
+      // (v20261207zc, C4) a position track's keys squeezed onto one frame: the stretch between them is gone, and the stretch that now leaves
+      // that frame is the one that left the LATEST of them - its path points (or none) go to the key that lands there
+      for (const list of byDest.values()) { if (list.length < 2 || _POS_IDX[list[0].prop] === undefined) continue;
+        const K = list[0].kf, R = list.reduce((m, r) => r.frame > m.frame ? r : m, list[0]).kf;
+        if (R !== K) { if (Array.isArray(R.via) && R.via.length) K.via = R.via; else delete K.via; delete K.rm; } }
       for (const kf of gone) { for (const [, t] of animationTimeline.tracks) for (const [, kfs] of t) { const i = kfs.indexOf(kf); if (i >= 0) { kfs.splice(i, 1); dropped++; } } }
       const moves = plan.moves.filter(m => !gone.has(m.kf)).map(m => ({ objectName: m.objectName, prop: m.prop, fromFrame: m.fromFrame, toFrame: m.toFrame }));
       const replaced = _tlMoveKeysInPlace(moves) + dropped;

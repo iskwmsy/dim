@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- dim v20261209f -->
+<!-- dim v20261213b -->
 
 <!--
   MIT License
@@ -4973,7 +4973,8 @@
     #booleanHint.is-warn,
     #booleanOperandHint.is-warn,
     #extrudeExactHint.is-warn,
-    #revolveExactHint.is-warn {
+    #revolveExactHint.is-warn,
+    #loftExactHint.is-warn {
       color: var(--danger-ink);
     }
 
@@ -8982,6 +8983,16 @@
           <label for="showBBoxCb" class="ui-checkbox-label" title="On by default. Draws the box of what the selection draws - the box the Scale tool shows - in every tool, as a thin line (several objects: one box upright in the world). Display only: no handles. In the Scale tool its own box shows instead; off hides the Scale tool's box lines too (its lengths and handles stay). ⌘⇧B toggles it" data-keytext="⌘⇧B">Show Bounding Box</label>
           <input type="checkbox" id="showBBoxCb" class="ui-checkbox" checked />
         </div>
+        <!-- PERSPECTIVE CURVES (v20261211c, PLAN-perspective-true-curves-261211; the owner: "can you make it switch inside the settings panel?") -
+             an app setting (dim-settings.perspCurves, absent = Exact), not in the scene; the canvas and the exported file both follow it.
+             PerspCurve.set is its one writer (grep "--- PERSPECTIVE CURVES ---"). Same Anchors was removed in v20261212a (the owner: "remove it"). -->
+        <!-- (v20261213a; the owner: "Yes, checkbox") a checkbox since there are only two choices: ticked = Exact (the default), unticked = Off.
+             The stored value is unchanged: dim-settings.perspCurves 'exact' / 'off', absent = Exact. -->
+        <div class="prop-row prop-inline" id="perspCurvesRow">
+          <label for="perspCurvesCb" class="ui-checkbox-label" title="On by default. Draws a curve under a perspective camera (Perspective, 1-Point, 2-Point) as the true picture of the 3D curve, on the canvas and in the exported file - its handles re-fitted on the same anchors, and an anchor added where a curve would still be more than 0.1 units off. Off: the curve through the four projected points, as before 2026-12-11 (up to several units off the true curve). A curve already within 0.1 is drawn as before either way; Orthographic, Oblique and 2D Mode are exact and never change.">Exact Perspective Curves</label>
+          <input type="checkbox" id="perspCurvesCb" class="ui-checkbox" checked />
+        </div>
+        </div>
         <!-- CURVILINEAR (v20261207t; the owner: "experimental ... toggle its existance in the settings panel") - the gate of the Curvilinear
              camera Mode, default OFF. Off = the feature does not exist: no Mode, no lens in any export; a file's lens record is kept. -->
         <div class="prop-row prop-inline" id="curvilinearRow">
@@ -12416,9 +12427,11 @@
                         <option value="mesh">Mesh</option>
                         <option value="layer">Layer</option>
                         <option value="stacks">Stacks</option>
+                        <option value="exact" title="Drawn by the Boolean engine: the faces the eye sees, cut exactly at the outline - few paths, no mesh">Exact</option>
                       </select>
                     </div>
                   </div>
+                  <div class="ui-hint" id="loftExactHint" style="display:none;"></div>
                   <div id="loftLayerGroup" style="display:none;">
                     <div class="xyz-row">
                       <label>Layers</label>
@@ -15959,7 +15972,10 @@
     // The nearest point ON an edge to the pointer (cx, cy, frame units), within thr; null when none. A line is found on the screen and taken
     // back to WORLD through its two w's (under perspective the screen's halfway is not the segment's: t = s w0 / (s w0 + (1 - s) w1)); a cubic
     // is found among 24 chords and then refined ON the curve (a chord's parameter is not the curve's - the v20261124m lesson), so the point is
-    // a point of the curve the canvas draws. A segment with a point behind the eye (w <= 0) is skipped.
+    // a point of the TRUE 3D curve. (v20261212e, Perspective Curves release 3) Under a perspective camera that is the curve the canvas draws
+    // only under Settings > Perspective Curves Exact (the drawn curve within PerspCurve.TOL of it: 0.044 on the owner's Rect_1,
+    // persp_curve_probe SN1); under Off the drawn curve is the four projected points' cubic and the snap lands beside it (9.74 there, SN0).
+    // A segment with a point behind the eye (w <= 0) is skipped.
     const _snapScr = (p, M) => { const q = transformVertex(p, M); return q ? [(q[0] * FRAME_SIZE) / 2, (-q[1] * FRAME_SIZE) / 2, q[3]] : null; };
     const _snapBez = (c, u) => { const m = 1 - u, k0 = m * m * m, k1 = 3 * m * m * u, k2 = 3 * m * u * u, k3 = u * u * u; return [0, 1, 2].map(i => k0 * c[0][i] + k1 * c[1][i] + k2 * c[2][i] + k3 * c[3][i]); };
     const _snapNearestOnEdges = (edges, cx, cy, M, thr) => {
@@ -23274,8 +23290,12 @@
             f = new Path(ensureUniqueName(`${base} slab ${k}`, taken), [0, 0, 0], [0, 0, 0], r.pts.map(L), 'linear', true, st);
           } else if (r.kind === 'quad') {
             if (r.curves) {
-              const A = [r.curves.a.p0, r.curves.a.p1, r.curves.a.p2, r.curves.a.p3].map(L), B = [r.curves.b.p0, r.curves.b.p1, r.curves.b.p2, r.curves.b.p3].map(L);
-              f = new Path(ensureUniqueName(`${base} cell ${k}`, taken), [0, 0, 0], [0, 0, 0], [A[0], A[1], A[2], A[3], A[3], B[3], B[3], B[2], B[1], B[0]], 'bezier', true, st);
+              // (v20261212f, C0) a row edge may be a LIST of cubics (the profile's own pieces); a single record is a list of one - the same vertices as before
+              const AL = [].concat(r.curves.a), BL = [].concat(r.curves.b), V = [L(AL[0].p0)];
+              for (const q of AL) V.push(L(q.p1), L(q.p2), L(q.p3));
+              const a3 = V[V.length - 1], b3 = L(BL[BL.length - 1].p3); V.push(a3, b3, b3);
+              for (let q = BL.length - 1; q >= 0; q--) V.push(L(BL[q].p2), L(BL[q].p1), L(BL[q].p0));
+              f = new Path(ensureUniqueName(`${base} cell ${k}`, taken), [0, 0, 0], [0, 0, 0], V, 'bezier', true, st);
               f.silhouetteSplit = true;
             } else {
               f = new Path(ensureUniqueName(`${base} cell ${k}`, taken), [0, 0, 0], [0, 0, 0], r.pts.map(L), 'linear', true, st);
@@ -23414,8 +23434,14 @@
         let f;
         if (r.kind === 'quad') {
           if (r.curves && r.uc) {   // the cell's four curved edges, the order the draw writes them
-            const a = r.curves.a, b = r.curves.b, le = r.uc.l, ri = r.uc.r;
-            f = new Path(name, [0, 0, 0], [0, 0, 0], [a.p0, a.p1, a.p2, a.p3, ri.p1, ri.p2, ri.p3, b.p2, b.p1, b.p0, le.p2, le.p1, le.p0].map(L), 'bezier', true, st);
+            const le = r.uc.l, ri = r.uc.r;
+            // (v20261212d) a loft's row edge may be a LIST of cubics (the profile's own piece); a single record is a list of one
+            const A = Array.isArray(r.curves.a) ? r.curves.a : [r.curves.a], B = Array.isArray(r.curves.b) ? r.curves.b : [r.curves.b], V = [A[0].p0];
+            for (const q of A) V.push(q.p1, q.p2, q.p3);
+            V.push(ri.p1, ri.p2, ri.p3);
+            for (let k = B.length - 1; k >= 0; k--) V.push(B[k].p2, B[k].p1, B[k].p0);
+            V.push(le.p2, le.p1, le.p0);
+            f = new Path(name, [0, 0, 0], [0, 0, 0], V.map(L), 'bezier', true, st);
           } else f = new Path(name, [0, 0, 0], [0, 0, 0], r.pts.map(L), 'linear', true, st);
         } else {
           st['fill-rule'] = 'evenodd';   // a compound face, as the draw writes it
@@ -28433,6 +28459,43 @@
       },
       // a solid with a cap set to None is OPEN: the faces turned away from the eye are seen through the opening
       isOpen(S) { const c = S && S.style && S.style.look && S.style.look.caps; return !!c && Object.keys(c).some(k => c[k] === 'none'); },
+      // ---- EXACT LOFT (v20261212h, X2, PLAN-loft-sweep-exact-render-261212 7.8). A loft is no Boolean operand (_pathStatus refuses it); its
+      // own carrier (BooleanDraw.carrierOf, exactCarrier) takes it through these two, so a loft drawn Exact is the Boolean of ONE operand
+      // and a loft inside a Boolean group stays refused. loftStatus: what the object's settings allow; loftSolidOf: the solid
+      // (BooleanEngine.makeLoft from drawLoft's own inputs), cached on the pieces (drawLoft's row cache) and every number it reads.
+      loftStatus(o) {
+        const no = (reason, extra) => ({ ok: false, reason, ...(extra || {}) });
+        if (!o) return no('is missing.');
+        if (o.visible === false) return no('is hidden, so it takes no part.', { hidden: true });
+        const ls = o.loftSettings, sc = o.surfaceConstraint;
+        if (!ls || !ls.enabled) return no('has no Loft.');
+        if (o.foldSettings && o.foldSettings.enabled) return no('has Fold on.');
+        if (SurfaceMapper.flowOn(sc) || (sc && sc.surfaceMapping && sc.surfaceMapping.enabled)) return no('is mapped (Spline Flow or Surface Mapping).');
+        if (o.mode2D) return no('is in 2D Mode.');
+        const fc = o.faceCamera; if (fc && (fc.x || fc.y || fc.plane)) return no('has Face Camera on.');
+        if (ls.useSurfaceColor && facePalette(ls.surfaceColor, ls.surfaceColors)) return no('has several surface colours (Exact paints one).');
+        return { ok: true, kind: 'loft' };
+      },
+      _loftSolids: new WeakMap(),
+      loftSolidOf(o) {
+        const st = this.loftStatus(o); if (!st.ok) return st;
+        const C = o._loftExactInputs(); if (!C || !C.rowSets) return { ok: false, reason: 'cannot be read (no target, or no pieces).' };
+        const ls = o.loftSettings, capOf = (start) => (start ? ls.showCapStart === false : ls.showCapEnd === false) ? 'none' : ((start ? ls.capStartMode : ls.capEndMode) === 'side' ? 'side' : 'fill');
+        const subs = []; for (let si = 0; si < C.numSubpaths; si++) subs.push({ closed: !!C.sourceSubpaths[si].closed, ts: C.profileChains[si].map(e => e.t), rp: C.rowSets[si].map(e => e.flat()) });
+        const fill = C.fill === undefined ? '#cccccc' : (C.fill || 'none');
+        const key = JSON.stringify([C.mode, C.depth, C.direction, capOf(true), capOf(false), fill, subs.map(sb => [sb.closed, sb.ts])]);
+        const hit = this._loftSolids.get(o);
+        if (hit && hit.sets === C.rowSets && hit.key === key) return hit.res;
+        const args = { name: o.name, subs, mode: C.mode, depth: C.depth, dir: C.direction, caps: { cap0: capOf(true), cap1: capOf(false) }, cornerDot: Path.JOINT_CORNER_DOT };
+        let solid; try { solid = BooleanEngine.makeLoft({ ...args, style: { fill, look: { caps: {}, palette: null, mode: undefined, byRun: false, src: null } } }); }
+        catch (err) { return { ok: false, reason: 'cannot be read (' + (err && err.message ? err.message : err) + ').' }; }
+        const res = solid.refused ? { ok: false, reason: solid.refused } : { ok: true, solid, parts: null, fresh: true };
+        if (!solid.refused) solid.ctor = { fn: 'makeLoft', args: { ...args, style: {}, id: solid.id } };
+        this._loftSolids.set(o, { sets: C.rowSets, key, res: res.ok ? { ...res, fresh: false } : res });
+        return res;
+      },
+      // the eye inside an Exact loft (its solid's ray count); false when the solid cannot be read
+      loftEyeInside(o, P) { if (!P) return false; const r = this.loftSolidOf(o); return !!(r.ok && r.solid.inside && r.solid.inside(P)); },
       // THE EXPRESSION OF A GROUP, read from the running scene: the left fold of its rows, the bottom usable row
       // first, each row with its own operation. A group among the rows is ONE operand: a plain group is its
       // children joined, a Boolean group its own result. `out` collects { ownerOf: Map(solid id -> object),
@@ -28441,7 +28504,8 @@
         const items = [], on = this.isOn(g);
         out = out || { ownerOf: new Map(), skipped: [], changed: false };
         for (const child of (g.children || [])) {
-          const s = this.operandStatus(child);
+          const xl = !!(g.exactCarrier && child.loftSettings && BooleanDraw.isLoftExact(child.loftSettings));   // (v20261212h, X2) an Exact loft, in its own carrier only
+          const s = xl ? this.loftStatus(child) : this.operandStatus(child);
           if (!s.ok) { if (!s.hidden) out.skipped.push({ obj: child, reason: s.reason }); continue; }
           const op = items.length ? (on ? this.opOf(child) : 'union') : undefined;
           // (v20261011a) A DRILL IS ONE OBJECT - a GROUP row cannot drill. The engine has no 'drill' (exprOf alone
@@ -28456,7 +28520,7 @@
           // form are a degenerate case for the engine (measured with the scale of v20261005a: 8 paths where the union draws 3).
           const dPre = (op === 'drill' && !s.group && this.drillClearanceOf(child) > 1e-9) ? this.drillSolidOf(child, out.view) : null;
           if (s.group) { const e = this.exprOf(child, out); if (e) { items.push({ expr: e, op }); if (out.groups) out.groups.push(child); } continue; }
-          const r = this.solidOf(child, out.view);
+          const r = xl ? this.loftSolidOf(child) : this.solidOf(child, out.view);
           if (!r.ok) { out.skipped.push({ obj: child, reason: r.reason }); continue; }
           out.ownerOf.set(r.solid.id, child); if (r.fresh) out.changed = true;
           // (v20261005a) A DRILL ROW = two items of the fold: SUBTRACT its scaled copy, then UNION itself - both owned by the
@@ -31475,7 +31539,289 @@
         return opts.splitThin === false ? out : splitThin(out, expr, leaves, camera, opts);
       }
 
-      const api = { V, M4, Bez, Profile, Shapes, makeExtrude, makeRevolve, revolveParts, revolveJointAt, makeSheet, makeShell, enclosedOf, joinOp, sheetCrossings, solidInside, solidImplicit, composeMax, exprOf, exprKey, foldOperands, leavesOf, sceneOf, leastStretch, evalExpr, exprImplicit, exprImplicitFast, parseSeamTag, makeField, contour, buildArcs, trimFace, trimPatch, trimPatchSplit, booleanExpr, booleanSetup, booleanJobs, trimJob, booleanFinish };
+      // ---------------------------------------------------------------- THE LOFT (X2, PLAN-loft-sweep-exact-render-261212 section 7.8)
+      // ONE BLEND of a loft: the point of a profile chain at depth s, read through get(k) (the chain's k-th profile). Lifted out of
+      // drawLoft's blendWith at v20261212h word for word - the Mesh and the Exact solid read this one function, so the two draw the same
+      // surface by construction (X1 measured 0 - 8.9e-16 world units between them). ts: the chain's t (0 .. 1, rising); mode: 'linear',
+      // 'smooth' (the smoothstep) or 'middles' (Smooth Middles' Hermite); depth / dir: the Depth shift along the A -> B direction.
+      const _loftSmooth = (t) => t * t * (3 - 2 * t);
+      function loftBlend(ts, mode, depth, dir, s, get) {
+        let segIdx = 0;
+        for (let k = 1; k < ts.length; k++) {
+          if (s <= ts[k]) { segIdx = k - 1; break; }
+          segIdx = k - 1;
+        }
+        const tFrom = ts[segIdx], tTo = ts[segIdx + 1];
+        const span = tTo - tFrom;
+        const localT = span > 1e-9 ? (s - tFrom) / span : 0;
+        let blended;
+        if (mode === 'middles') {
+          const p1 = get(segIdx);
+          const p2 = get(segIdx + 1);
+          const p0 = segIdx > 0 ? get(segIdx - 1)
+            : [2 * p1[0] - p2[0], 2 * p1[1] - p2[1], 2 * p1[2] - p2[2]];
+          const p3 = segIdx + 2 < ts.length ? get(segIdx + 2)
+            : [2 * p2[0] - p1[0], 2 * p2[1] - p1[1], 2 * p2[2] - p1[2]];
+          const t0 = segIdx > 0 ? ts[segIdx - 1] : (tFrom - span);
+          const t1 = tFrom;
+          const t2 = tTo;
+          const t3 = segIdx + 2 < ts.length ? ts[segIdx + 2] : (t2 + span);
+          const dt1 = t2 - t1 || 1e-9;
+          const dt0 = t1 - t0 || 1e-9;
+          const dt2 = t3 - t2 || 1e-9;
+          blended = [0, 0, 0];
+          for (let c = 0; c < 3; c++) {
+            const m1 = 0.5 * ((p2[c] - p1[c]) / dt1 + (p1[c] - p0[c]) / dt0) * dt1;
+            const m2 = 0.5 * ((p3[c] - p2[c]) / dt2 + (p2[c] - p1[c]) / dt1) * dt1;
+            const t_2 = localT * localT;
+            const t_3 = t_2 * localT;
+            blended[c] = (2 * t_3 - 3 * t_2 + 1) * p1[c] + (t_3 - 2 * t_2 + localT) * m1
+              + (-2 * t_3 + 3 * t_2) * p2[c] + (t_3 - t_2) * m2;
+          }
+        } else {
+          const t = mode === 'smooth' ? _loftSmooth(localT) : localT;
+          const a = get(segIdx);
+          const b = get(segIdx + 1);
+          blended = [
+            a[0] + (b[0] - a[0]) * t,
+            a[1] + (b[1] - a[1]) * t,
+            a[2] + (b[2] - a[2]) * t
+          ];
+        }
+        if (depth !== 1.0) {
+          const depthOffset = s * (depth - 1.0);
+          blended[0] += dir[0] * depthOffset;
+          blended[1] += dir[1] * depthOffset;
+          blended[2] += dir[2] * depthOffset;
+        }
+        return blended;
+      }
+      // its derivative in s (the Exact solid's normal: analytic, so Smooth + Depth and Smooth Middles need no finite difference)
+      function loftBlendD(ts, mode, depth, dir, s, get) {
+        let segIdx = 0;
+        for (let k = 1; k < ts.length; k++) { if (s <= ts[k]) { segIdx = k - 1; break; } segIdx = k - 1; }
+        const tFrom = ts[segIdx], tTo = ts[segIdx + 1], span = tTo - tFrom, lt = span > 1e-9 ? (s - tFrom) / span : 0, out = [0, 0, 0];
+        if (span > 1e-9) {
+          if (mode === 'middles') {
+            const p1 = get(segIdx), p2 = get(segIdx + 1);
+            const p0 = segIdx > 0 ? get(segIdx - 1) : [2 * p1[0] - p2[0], 2 * p1[1] - p2[1], 2 * p1[2] - p2[2]];
+            const p3 = segIdx + 2 < ts.length ? get(segIdx + 2) : [2 * p2[0] - p1[0], 2 * p2[1] - p1[1], 2 * p2[2] - p1[2]];
+            const t0 = segIdx > 0 ? ts[segIdx - 1] : (tFrom - span), t1 = tFrom, t2 = tTo, t3 = segIdx + 2 < ts.length ? ts[segIdx + 2] : (t2 + span);
+            const dt1 = t2 - t1 || 1e-9, dt0 = t1 - t0 || 1e-9, dt2 = t3 - t2 || 1e-9, l2 = lt * lt;
+            for (let c = 0; c < 3; c++) {
+              const m1 = 0.5 * ((p2[c] - p1[c]) / dt1 + (p1[c] - p0[c]) / dt0) * dt1, m2 = 0.5 * ((p3[c] - p2[c]) / dt2 + (p2[c] - p1[c]) / dt1) * dt1;
+              out[c] = ((6 * l2 - 6 * lt) * p1[c] + (3 * l2 - 4 * lt + 1) * m1 + (-6 * l2 + 6 * lt) * p2[c] + (3 * l2 - 2 * lt) * m2) / span;
+            }
+          } else {
+            const a = get(segIdx), b = get(segIdx + 1), k = mode === 'smooth' ? 6 * lt * (1 - lt) / span : 1 / span;
+            for (let c = 0; c < 3; c++) out[c] = (b[c] - a[c]) * k;
+          }
+        }
+        if (depth !== 1.0) for (let c = 0; c < 3; c++) out[c] += dir[c] * (depth - 1.0);
+        return out;
+      }
+      // THE LOFT AS A SOLID (X2; the prototype was X1's _plans/loft_exact_x1_prototype_261212.js). Plain data, so a worker builds it again
+      // from the same arguments (the pool's ctor):
+      //   o.subs [{ closed, rp: [profile k] -> [piece] -> [P0, P1, P2, P3] (world), ts: [the chain's t] }]: the matched pieces of every
+      //          profile of the chain (drawLoft's own v20261212d pieces, in order round the profile)
+      //   o.mode, o.depth, o.dir: loftBlend's; o.caps { cap0, cap1 }: 'fill' | 'side' | 'none'; o.cornerDot: Path.jointIsCorner's 0.7
+      // Faces: one wall a smooth RUN (between two corners of any profile of the chain) a chain interval (Linear and Smooth crease at a middle,
+      // Smooth Middles does not); a planar cap on each end ring. Rows are exact cubics (the blended control points), rulings exact cubics in
+      // their interval's own parameter. The material side: a vote outward at mid depth, flipped for a hole (nesting parity). S.refused: why
+      // the engine will not draw it (the caller draws Mesh): a surface that crosses itself, an end that is not flat, a cap ring it cannot read.
+      // ONE loft object only: its terms are placeholders (a lone operand's own leaf is never asked); a Boolean group refuses a loft.
+      function makeLoft(o) {
+        const S = { kind: 'loft', id: o.id || ('s' + (_solidSeq++)), name: o.name || 'Loft', M: M4.identity(), Mi: M4.identity(), style: o.style || {}, refused: '' };
+        S.terms = () => [{ tag: 'none', val: 1 }]; S.term = () => 1; S.bound = () => 0;
+        const faces = [], all = [], capRings = [[], []], mode = o.mode || 'linear', depth = o.depth === undefined ? 1 : o.depth, dir = o.dir || [0, 0, 0];
+        const CD = o.cornerDot === undefined ? 0.7 : o.cornerDot;
+        const bez = (c, t) => { const s = 1 - t, a = s * s * s, b = 3 * s * s * t, d = 3 * s * t * t, e = t * t * t; return [a * c[0][0] + b * c[1][0] + d * c[2][0] + e * c[3][0], a * c[0][1] + b * c[1][1] + d * c[2][1] + e * c[3][1], a * c[0][2] + b * c[1][2] + d * c[2][2] + e * c[3][2]]; };
+        const dbez = (c, t) => { const s = 1 - t; return [0, 1, 2].map(k => 3 * s * s * (c[1][k] - c[0][k]) + 6 * s * t * (c[2][k] - c[1][k]) + 3 * t * t * (c[3][k] - c[2][k])); };
+        const subc = (c, t0, t1) => { const h = (t1 - t0) / 3, a = bez(c, t0), b = bez(c, t1), da = dbez(c, t0), db = dbez(c, t1); return [a, [a[0] + da[0] * h, a[1] + da[1] * h, a[2] + da[2] * h], [b[0] - db[0] * h, b[1] - db[1] * h, b[2] - db[2] * h], b]; };
+        const fit4 = (p0, p1, p2, p3) => [p0, [0, 1, 2].map(k => (-5 * p0[k] + 18 * p1[k] - 9 * p2[k] + 2 * p3[k]) / 6), [0, 1, 2].map(k => (2 * p0[k] - 9 * p1[k] + 18 * p2[k] - 5 * p3[k]) / 6), p3];
+        const len3 = (c) => V.dist(c[0], c[1]) + V.dist(c[1], c[2]) + V.dist(c[2], c[3]);
+        const newell = (pts) => { let n = [0, 0, 0]; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; n = [n[0] + (a[1] - b[1]) * (a[2] + b[2]), n[1] + (a[2] - b[2]) * (a[0] + b[0]), n[2] + (a[0] - b[0]) * (a[1] + b[1])]; } return n; };
+        const subs = o.subs || [];
+        // a profile's blended control points at depth s (the Mesh's own blend)
+        const cpOf = (sub, p, s) => [0, 1, 2, 3].map(i => loftBlend(sub.ts, mode, depth, dir, s, k => sub.rp[k][p][i]));
+        const dcpOf = (sub, p, s) => [0, 1, 2, 3].map(i => loftBlendD(sub.ts, mode, depth, dir, s, k => sub.rp[k][p][i]));
+        const ringAt = (sub, s, per) => { const pts = []; for (let p = 0; p < sub.rp[0].length; p++) { const c = cpOf(sub, p, s); for (let q = 0; q < per; q++) pts.push(bez(c, q / per)); } if (!sub.closed) pts.push(bez(cpOf(sub, sub.rp[0].length - 1, s), 1)); return pts; };
+        // NESTING at mid depth: a closed subpath inside an odd number of others is a HOLE (its material outside its ring) - X1 7.3 (a)
+        const rings = subs.map(sb => sb.closed && sb.rp[0].length ? ringAt(sb, 0.5, 4) : null), big = rings.filter(Boolean).sort((a, b) => b.length - a.length)[0];
+        const hole = rings.map(() => false);
+        let pn = big ? newell(big) : [0, 0, 0];
+        if (V.len(pn) > 1e-12) { pn = V.norm(pn); const ref = Math.abs(pn[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], ex = V.norm(V.cross(ref, pn)), ey = V.cross(pn, ex), to2 = (q) => [V.dot(q, ex), V.dot(q, ey)];
+          const r2 = rings.map(r => r && r.map(to2)), inside = (pt, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > pt[1]) !== (r[j][1] > pt[1]) && pt[0] < (r[j][0] - r[i][0]) * (pt[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
+          r2.forEach((r, i) => { if (!r) return; let d = 0; r2.forEach((q, j) => { if (j !== i && q && inside(r[0], q)) d++; }); hole[i] = d % 2 === 1; }); }
+        // A SURFACE THAT CROSSES ITSELF (X1 7.7: a half-turn twist, 38.5 % missing) is refused: at sampled depths a closed ring keeps the
+        // orientation of its ends and stays simple in its own plane; an open profile keeps its length (a half turn pinches it to a point)
+        const crosses = (sb) => {
+          const ss = []; for (let i = 0; i <= 32; i++) ss.push(i / 32); for (const t of sb.ts) ss.push(t);
+          if (sb.closed) {
+            const A0 = newell(ringAt(sb, 0, 3)), A1 = newell(ringAt(sb, 1, 3)), a0 = V.len(A0), a1 = V.len(A1);
+            if (!(a0 > 0) || !(a1 > 0)) return 'an end profile has no area.';
+            const nS = V.add(V.scale(A0, 1 / a0), V.scale(A1, 1 / a1));   // (ends at an angle - an elbow - are fine; ends that face opposite ways turn the surface inside out)
+            if (V.len(nS) < 1e-6) return 'turns over between its ends (the surface crosses itself).';
+            const n0 = V.norm(nS), floor = 1e-3 * Math.min(a0, a1);
+            for (const s of ss) {
+              const R = ringAt(sb, s, 3), A = newell(R);
+              if (V.dot(A, n0) <= floor) return 'crosses itself (a profile turns past half a turn).';
+              const nn = V.norm(A), ref = Math.abs(nn[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], ex = V.norm(V.cross(ref, nn)), ey = V.cross(nn, ex), P = R.map(q => [V.dot(q, ex), V.dot(q, ey)]), n = P.length;
+              const X = (a, b, c, d) => { const o1 = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), o2 = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]), o3 = (d[0] - c[0]) * (a[1] - c[1]) - (d[1] - c[1]) * (a[0] - c[0]), o4 = (d[0] - c[0]) * (b[1] - c[1]) - (d[1] - c[1]) * (b[0] - c[0]); return o1 * o2 < 0 && o3 * o4 < 0; };
+              for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) { if (i === 0 && j === n - 1) continue; if (X(P[i], P[(i + 1) % n], P[j], P[(j + 1) % n])) return 'crosses itself (a profile folds over).'; }
+            }
+          } else {
+            const ch = (s) => { const R = ringAt(sb, s, 1); return V.dist(R[0], R[R.length - 1]); }, ref = Math.max(ch(0), ch(1));
+            if (ref > 0) for (const s of ss) if (ch(s) < 1e-3 * ref) return 'crosses itself (the open profile turns past half a turn).';
+          }
+          return '';
+        };
+        for (let si = 0; si < subs.length && !S.refused; si++) {
+          const sb = subs[si], closed = !!sb.closed, ch = sb.rp, K = ch.length;
+          if (!K || !ch[0].length) { S.refused = 'has a profile with no pieces.'; break; }
+          // the matched pieces, in order (zero length in every profile: dropped)
+          const size = Math.max(1e-9, ...ch.map(e => e.reduce((a, q) => a + len3(q), 0)));
+          const P = []; for (let p = 0; p < ch[0].length; p++) if (!ch.every(e => len3(e[p]) <= 1e-9 * size)) P.push(p);
+          const n = P.length; if (!n) { S.refused = 'has a profile with no length.'; break; }
+          const why = crosses(sb); if (why) { S.refused = why; break; }
+          const tan = (c, end) => { const q = end ? [V.sub(c[3], c[2]), V.sub(c[3], c[1]), V.sub(c[3], c[0])] : [V.sub(c[1], c[0]), V.sub(c[2], c[0]), V.sub(c[3], c[0])]; for (const d of q) { const l = V.len(d); if (l > 1e-12) return V.scale(d, 1 / l); } return null; };
+          // corners: between piece k and k + 1, a joint of ANY profile of the chain past the corner rule (the loft's v20261212d rule)
+          const corner = [];
+          for (let k = 0; k < (closed ? n : n - 1); k++) { const a = P[k], b = P[(k + 1) % n]; let isC = false; for (const e of ch) { const ta = tan(e[a], true), tb = tan(e[b], false); if (!ta || !tb || V.dot(ta, tb) <= CD) { isC = true; break; } } corner.push(isC); }
+          const runs = [];
+          if (closed && !corner.some(Boolean)) runs.push({ ks: P.map((p, i) => i), per: true });
+          else { let start = 0; if (closed) start = (corner.indexOf(true) + 1) % n;
+            let cur = []; for (let q = 0; q < n; q++) { const k = (start + q) % n; cur.push(k); const last = closed ? q === n - 1 : k === n - 1; if (last || corner[k]) { runs.push({ ks: cur, per: false }); cur = []; } } }
+          // the side of the material: a vote outward from the ring's centroid at mid depth, flipped for a hole
+          let sgn = 1;
+          if (closed) { const pts = []; for (const p of P) for (const t of [0, 0.5]) pts.push(bez(cpOf(sb, p, 0.5), t)); const cen = pts.reduce((a, q) => V.add(a, q), [0, 0, 0]).map(x => x / pts.length);
+            let vote = 0; for (const p of P) for (const t of [0.25, 0.75]) { const c = cpOf(sb, p, 0.5), nn = V.cross(dbez(c, t), bez(dcpOf(sb, p, 0.5), t)); vote += Math.sign(V.dot(nn, V.sub(bez(c, t), cen))); }
+            sgn = (vote >= 0 ? 1 : -1) * (hole[si] ? -1 : 1); }
+          // Smooth with no Depth shift: parametrised by the blend WEIGHT inside an interval (smoothstep's dS/ds is 0 at every profile, X1 7.3 b)
+          const weightParam = mode === 'smooth' && depth === 1;
+          const vb = (mode === 'middles' || K <= 2) ? [0, 1] : sb.ts.slice();
+          runs.forEach((run, ri) => { for (let vi = 0; vi + 1 < vb.length; vi++) {
+            const va = vb[vi], vz = vb[vi + 1], nn = run.ks.length, per = run.per, dV = vz - va, kA = sb.ts.indexOf(va);
+            const cpF = weightParam ? (p, v) => { const w = (v - va) / dV, A = ch[kA][p], B = ch[kA + 1][p]; return [0, 1, 2, 3].map(i => [A[i][0] + (B[i][0] - A[i][0]) * w, A[i][1] + (B[i][1] - A[i][1]) * w, A[i][2] + (B[i][2] - A[i][2]) * w]); } : (p, v) => cpOf(sb, p, v);
+            const dcpF = weightParam ? (p) => { const A = ch[kA][p], B = ch[kA + 1][p]; return [0, 1, 2, 3].map(i => V.scale(V.sub(B[i], A[i]), 1 / dV)); } : (p, v) => dcpOf(sb, p, v);
+            const pieceOf = (u) => { let k = Math.floor(u), t = u - k; if (per) { k = ((k % nn) + nn) % nn; } else { if (u <= 0) { k = 0; t = 0; } else if (u >= nn) { k = nn - 1; t = 1; } } return { p: P[run.ks[k]], t }; };
+            const Sf = (u, v) => { const q = pieceOf(u); return bez(cpF(q.p, v), q.t); };
+            const Nf = (u, v) => { const q = pieceOf(u), c = cpF(q.p, v); let du = dbez(c, q.t); if (V.len(du) < 1e-12) du = V.sub(bez(c, Math.min(1, q.t + 1e-3)), bez(c, Math.max(0, q.t - 1e-3)));
+              let dv = bez(dcpF(q.p, v), q.t); if (V.len(dv) < 1e-14) { const h = 0.02 * dV, v2 = v + h <= vz ? v + h : v - h; dv = V.scale(V.sub(bez(cpF(q.p, v2), q.t), bez(cpF(q.p, v), q.t)), v2 > v ? 1 : -1); }
+              const r = V.cross(du, dv), l = V.len(r); return l > 1e-300 ? V.scale(r, sgn / l) : [0, 0, 1]; };
+            const rowAt = (w, a, b, dir2) => { const out = []; if (per) { if (dir2 > 0) { while (b < a - 1e-12) b += nn; } else { while (b > a + 1e-12) b -= nn; } }
+              if (Math.abs(b - a) < 1e-12) return out; let cur = a, g = 0;
+              while (dir2 > 0 ? cur < b - 1e-12 : cur > b + 1e-12) { if (++g > 4 * nn + 8) break; let k, t0, t1;
+                if (dir2 > 0) { k = Math.floor(cur + 1e-12); t0 = cur - k; const end = Math.min(b, k + 1); t1 = end - k; cur = end; }
+                else { k = Math.ceil(cur - 1e-12) - 1; t0 = cur - k; const end = Math.max(b, k); t1 = end - k; cur = end; }
+                const kk = per ? ((k % nn) + nn) % nn : Math.max(0, Math.min(nn - 1, k)); out.push(subc(cpF(P[run.ks[kk]], w), Math.max(0, Math.min(1, t0)), Math.max(0, Math.min(1, t1)))); }
+              return out; };
+            // a ruling: a cubic in its interval's own parameter (Linear, the smoothstep, the Hermite, the Depth shift), fitted through four points
+            const ruling = (u, a, b) => { const tsIn = sb.ts.filter(t => t > Math.min(a, b) + 1e-12 && t < Math.max(a, b) - 1e-12); const cuts = [a, ...(a < b ? tsIn : tsIn.reverse()), b], out = [];
+              for (let k = 0; k + 1 < cuts.length; k++) { const p = (f) => Sf(u, cuts[k] + (cuts[k + 1] - cuts[k]) * f); out.push(fit4(p(0), p(1 / 3), p(2 / 3), p(1))); } return out; };
+            // THE GRID BY LENGTH (X1 7.5: 14 columns a piece made V 48 cost 192 ms): about 56 columns a run, never fewer than 2 a piece;
+            // a patch about 14 columns (the extrusion's one segment), whole pieces
+            const cpp = Math.max(2, Math.min(14, Math.ceil(56 / nn))), gu = cpp * nn, g = Math.max(1, Math.floor(14 / cpp)), off = per ? 0 : 1, patches = [];
+            for (let q = 0, id = 0; q < nn; q += g, id++) { const ub = Math.min(nn, q + g); patches.push({ id, ua: q, ub, win: { i0: off + q * cpp, i1: off + ub * cpp, j0: 0, j1: 14 } }); }
+            const tag = 'w:' + si + ':' + ri + ':' + vi;
+            faces.push({ id: S.id + '/' + tag, solid: S, tag, kind: 'wall', label: S.name + ' side ' + si + '.' + ri + '.' + vi,
+              twoSided: !closed, vDomain: [va, vz], vPeriodic: false, uSegments: nn, loftUV: true,
+              grid: per ? { u0: 0, u1: nn, nu: gu, wrapU: true, v0: va - dV / 12, v1: vz + dV / 12, nv: 14, wrapV: false } : { u0: -nn / gu, u1: nn + nn / gu, nu: gu + 2, wrapU: false, v0: va - dV / 12, v1: vz + dV / 12, nv: 14, wrapV: false },
+              S: Sf, N: Nf,
+              domTerms: (u, v) => { const t = [{ tag: 'dom:w0', val: va - v, tau: u }, { tag: 'dom:w1', val: v - vz, tau: u }]; if (!per) t.push({ tag: 'dom:t0', val: -u, tau: v }, { tag: 'dom:t1', val: u - nn, tau: v }); return t; },
+              domTerm: (tg, u, v) => tg === 'dom:w0' ? va - v : tg === 'dom:w1' ? v - vz : tg === 'dom:t0' ? -u : u - nn,
+              domTau: (tg, u, v) => (tg === 'dom:w0' || tg === 'dom:w1' || tg === 'cut:v0' || tg === 'cut:v1') ? u : v,
+              boundaryArc: (tg, a, b, d, patch) => {
+                if (tg === 'dom:w0' || tg === 'dom:w1' || tg === 'cut:v0' || tg === 'cut:v1') return rowAt(tg === 'dom:w0' ? va : tg === 'dom:w1' ? vz : tg === 'cut:v0' ? patch.va : patch.vb, a, b, d);
+                return ruling(tg === 'dom:t0' ? 0 : tg === 'dom:t1' ? nn : tg === 'cut:u0' ? patch.ua : patch.ub, a, b); },
+              boundaryPeriod: (tg) => (per && (tg === 'dom:w0' || tg === 'dom:w1')) ? nn : 0,
+              patches,
+              // a grid search, then a finer one round the best cell (the lights read the pieces' own (u, v): this is for the rest)
+              locate: (p) => { let best = null; const look = (u0, u1, nu, v0, v1, nv) => { for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const u = u0 + (u1 - u0) * i / nu, v = v0 + (v1 - v0) * j / nv, d = V.dist(Sf(u, v), p); if (!best || d < best.d) best = { d, u, v }; } };
+                look(0, nn, 4 * nn, va, vz, 8); const du = 1 / 4, dv = dV / 8; look(Math.max(0, best.u - du), Math.min(nn, best.u + du), 8, Math.max(va, best.v - dv), Math.min(vz, best.v + dv), 8);
+                return { u: best.u, v: best.v, patch: Math.max(0, Math.min(patches.length - 1, Math.floor(best.u / g))) }; } });
+          } });
+          for (const p of P) for (const q of [cpOf(sb, p, 0), cpOf(sb, p, 1)]) for (const x of q) all.push(x);
+          if (closed) for (const k of [0, 1]) capRings[k].push(P.map(p => cpOf(sb, p, k)));
+        }
+        S.faces = faces;
+        if (S.refused) return S;
+        // ---- the caps: a closed subpath's end ring in its own plane. A cap that is shown must be flat (else refused: Mesh); a ring is
+        // cleaned first (BooleanGroup._cleanLoops's rule: a piece of no length dropped, a straight one made a line) and a needle (a straight
+        // piece that runs back along the one before) taken out - X1 7.7: a cusp's ring touches itself and the cap made no piece
+        const clean = (R, eps) => {
+          let L = [];
+          for (const c of R) { const chd = V.sub(c[3], c[0]), L2 = V.dot(chd, chd), off = (q) => { const d = V.sub(q, c[0]), t = L2 > 0 ? V.dot(d, chd) / L2 : 0; return { t, r: V.len(V.sub(d, V.scale(chd, t))) }; }, a = off(c[1]), b = off(c[2]);
+            if (Math.sqrt(L2) <= eps && V.dist(c[1], c[0]) <= eps && V.dist(c[2], c[0]) <= eps) continue;
+            if (Math.sqrt(L2) > eps && a.r <= eps && b.r <= eps && a.t >= -1e-9 && a.t <= b.t + 1e-9 && b.t <= 1 + 1e-9) L.push({ c: [c[0], V.lerp(c[0], c[3], 1 / 3), V.lerp(c[0], c[3], 2 / 3), c[3]], line: true });
+            else L.push({ c, line: false }); }
+          for (let pass = 0, again = true; again && pass < 64 && L.length > 2; pass++) { again = false;
+            for (let i = 0; i < L.length; i++) { const A = L[i], B = L[(i + 1) % L.length]; if (!A.line || !B.line) continue;
+              const u = V.sub(A.c[3], A.c[0]), w = V.sub(B.c[3], B.c[0]), lu = V.len(u), lw = V.len(w); if (!(lu > eps && lw > eps)) continue;
+              if (V.len(V.cross(u, w)) > 1e-9 * lu * lw || V.dot(u, w) >= 0) continue;   // not a needle: B does not run back along A
+              const p0 = A.c[0], p1 = B.c[3]; const j = (i + 1) % L.length;
+              if (V.dist(p0, p1) <= eps) { L = L.filter((x, k) => k !== i && k !== j); } else { L[i] = { c: [p0, V.lerp(p0, p1, 1 / 3), V.lerp(p0, p1, 2 / 3), p1], line: true }; L.splice(j, 1); }
+              again = true; break; } }
+          return L.map(x => x.c);
+        };
+        const lo = [0, 1, 2].map(k => Math.min(...all.map(p => p[k]))), hi = [0, 1, 2].map(k => Math.max(...all.map(p => p[k])));
+        const R0 = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1, eps = 1e-9 * Math.max(1, R0);
+        S.box = { lo, hi };
+        S.style.look = S.style.look || { caps: {}, palette: null, mode: undefined, byRun: false, src: null };
+        S.capPlanes = [];
+        for (const [k, name] of [[0, 'cap0'], [1, 'cap1']]) {
+          const rings = capRings[k].map(R => clean(R, eps)).filter(R => R.length); if (!rings.length) continue;
+          const mode2 = (o.caps && o.caps[name]) || 'fill'; S.style.look.caps[name] = mode2;
+          if (mode2 === 'none') continue;
+          const pts = rings.flat().flat(); const cen = pts.reduce((a, q) => V.add(a, q), [0, 0, 0]).map(x => x / pts.length);
+          let nrm = [0, 0, 0]; for (const R of rings) for (const c of R) for (let t = 0; t < 4; t++) { const a = bez(c, t / 4), b = bez(c, (t + 1) / 4); nrm = V.add(nrm, [(a[1] - b[1]) * (a[2] + b[2]), (a[2] - b[2]) * (a[0] + b[0]), (a[0] - b[0]) * (a[1] + b[1])]); }
+          if (V.len(nrm) < 1e-12) { S.refused = 'has an end profile with no area.'; return S; }
+          nrm = V.norm(nrm);
+          const span = Math.max(...pts.map(q => V.dist(q, cen))), flat = Math.max(...pts.map(q => Math.abs(V.dot(V.sub(q, cen), nrm))));
+          if (flat > 1e-6 * span) { S.refused = 'has an end profile that is not flat.'; return S; }
+          const far = capRings[1 - k].length ? capRings[1 - k].flat().flat() : all; const fc = far.reduce((a, q) => V.add(a, q), [0, 0, 0]).map(x => x / far.length);
+          if (V.dot(nrm, V.sub(cen, fc)) < 0) nrm = V.scale(nrm, -1);
+          const ref = Math.abs(nrm[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], ex = V.norm(V.cross(ref, nrm)), ey = V.cross(nrm, ex);
+          const M = [[ex[0], ey[0], nrm[0], cen[0]], [ex[1], ey[1], nrm[1], cen[1]], [ex[2], ey[2], nrm[2], cen[2]], [0, 0, 0, 1]], Mi = M4.inverse(M);
+          const loops = rings.map(R => R.map(c => c.map(q => { const r = M4.point(Mi, q); return [r[0], r[1]]; })));
+          let profile; try { profile = new Profile(loops); } catch (err) { S.refused = 'has an end profile that touches itself.'; return S; }
+          const bb = profile.bbox, pad = 0.04 * Math.max(bb.x1 - bb.x0, bb.y1 - bb.y0);
+          S.capPlanes.push({ name, M, Mi, nrm, rings: loops.map(L => { const out = []; for (const c of L) for (let t = 0; t < 4; t++) out.push(bez(c.map(q => [q[0], q[1], 0]), t / 4)); return out; }) });
+          faces.push({ id: S.id + '/' + name, solid: S, tag: name, kind: 'plane', label: S.name + ' ' + name,
+            grid: { u0: bb.x0 - pad, u1: bb.x1 + pad, nu: 56, wrapU: false, v0: bb.y0 - pad, v1: bb.y1 + pad, nv: 56, wrapV: false },
+            S: (u, v) => M4.point(M, [u, v, 0]), N: () => nrm,
+            domTerms: (u, v) => { const s = profile.sd(u, v); return [{ tag: 'dom:L' + s.loop, val: s.d, tau: s.tau }]; },
+            domTerm: (tg, u, v) => profile.sd(u, v).d,
+            domTau: (tg, u, v) => tg.charCodeAt(0) === 99 ? (tg.charCodeAt(4) === 117 ? v : u) : profile.sd(u, v).tau,
+            boundaryArc: (tg, a, b, d, patch) => { if (tg.charCodeAt(0) === 99) { const Pp = (u, v) => M4.point(M, [u, v, 0]); return tg.charCodeAt(4) === 117 ? [Bez.line(Pp(tg === 'cut:u0' ? patch.ua : patch.ub, a), Pp(tg === 'cut:u0' ? patch.ua : patch.ub, b))] : [Bez.line(Pp(a, tg === 'cut:v0' ? patch.va : patch.vb), Pp(b, tg === 'cut:v0' ? patch.va : patch.vb))]; }
+              return profile.subPath(+tg.slice(5), a, b, d).map(s => s.map(q => M4.point(M, [q[0], q[1], 0]))); },
+            boundaryPeriod: (tg) => tg.charCodeAt(0) === 99 ? 0 : profile.loops[+tg.slice(5)].n,
+            patches: [{ id: 0, whole: true }],
+            locate: (p) => { const q = M4.point(Mi, p); return { u: q[0], v: q[1], patch: 0 }; } });
+        }
+        // the light's question "the normal of face `tag` at world point p": a cap's plane; a wall through its locate (the lights read a
+        // piece's own (u, v) instead - face.loftUV)
+        S.normalAt = (tag, p) => { const f = faces.find(x => x.tag === tag); if (!f) return [0, 1, 0]; if (f.kind === 'plane') return f.N(); const q = f.locate(p); return f.N(q.u, q.v); };
+        // IS P INSIDE (the eye inside the loft, X1 7.6: the engine draws no inner wall - the caller draws Mesh then, the Exact extrusion's
+        // EXACT_INSIDE_CLEAN). A ray's crossings counted against the walls (a fine triangle mesh of S) and the caps (the ring's polygon in
+        // its plane). An open loft (a cap None, an open profile) encloses nothing: false.
+        S.inside = (Pt) => {
+          if (Pt[0] < lo[0] || Pt[1] < lo[1] || Pt[2] < lo[2] || Pt[0] > hi[0] || Pt[1] > hi[1] || Pt[2] > hi[2]) return false;
+          if (subs.some(sb => !sb.closed) || S.capPlanes.length < 2) return false;
+          if (!S._tris) { const T = []; for (const f of faces) { if (f.kind !== 'wall') continue; const nu = 6 * f.uSegments, nv = 16, [va, vz] = f.vDomain, G = [];
+              for (let i = 0; i <= nu; i++) { const row = []; for (let j = 0; j <= nv; j++) row.push(f.S(f.uSegments * i / nu, va + (vz - va) * j / nv)); G.push(row); }
+              for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) T.push([G[i][j], G[i + 1][j], G[i + 1][j + 1]], [G[i][j], G[i + 1][j + 1], G[i][j + 1]]); }
+            S._tris = T; }
+          const D = V.norm([0.5371, 0.6143, 0.5779]); let n = 0;
+          for (const [a, b, c] of S._tris) { const e1 = V.sub(b, a), e2 = V.sub(c, a), pv = V.cross(D, e2), det = V.dot(e1, pv); if (Math.abs(det) < 1e-18) continue; const tv = V.sub(Pt, a), u = V.dot(tv, pv) / det; if (u < 0 || u > 1) continue; const qv = V.cross(tv, e1), v = V.dot(D, qv) / det; if (v < 0 || u + v > 1) continue; if (V.dot(e2, qv) / det > 0) n++; }
+          for (const cp of S.capPlanes) { const dn = V.dot(D, cp.nrm); if (Math.abs(dn) < 1e-12) continue; const q0 = M4.point(cp.Mi, Pt), t = -q0[2] / dn; if (!(t > 0)) continue; const h = M4.point(cp.Mi, V.add(Pt, V.scale(D, t)));
+            let c = false; for (const r of cp.rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > h[1]) !== (r[j][1] > h[1]) && h[0] < (r[j][0] - r[i][0]) * (h[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; if (c) n++; }
+          return n % 2 === 1;
+        };
+        return S;
+      }
+
+      const api = { V, M4, Bez, Profile, Shapes, makeExtrude, makeRevolve, makeLoft, loftBlend, loftBlendD, revolveParts, revolveJointAt, makeSheet, makeShell, enclosedOf, joinOp, sheetCrossings, solidInside, solidImplicit, composeMax, exprOf, exprKey, foldOperands, leavesOf, sceneOf, leastStretch, evalExpr, exprImplicit, exprImplicitFast, parseSeamTag, makeField, contour, buildArcs, trimFace, trimPatch, trimPatchSplit, booleanExpr, booleanSetup, booleanJobs, trimJob, booleanFinish };
       return api;
     })();
 
@@ -31585,7 +31931,17 @@
       // ---------------------------------------------------------------- pieces
       const r2 = (x) => (Math.round(x * 1000) / 1000).toString();
       function arcToCubics2D(arc, cam, fitTol) {
-        if (arc.exact) return arc.exact.map(s => s.map(p => cam.project(p)));
+        if (arc.exact) {
+          const cs = arc.exact.map(s => s.map(p => cam.project(p)));
+          // PERSPECTIVE CURVES (v20261212b, release 2): an exact arc is a 3D cubic - under a perspective camera its picture is drawn
+          // true (PerspCurve.seg: null = the projected control points, as before; the setting and the camera decide in cameraOf, cam.pc)
+          if (!cam.pc || typeof PerspCurve !== 'object') return cs;   // PERSPECTIVE CURVES
+          const out = [];   // PERSPECTIVE CURVES
+          arc.exact.forEach((s, i) => { const c = cs[i], o = (k) => ({ x: c[k][0], y: c[k][1], w: cam.pw(s[k]) }), P = PerspCurve.seg(o(0), o(1), o(2), o(3));   // PERSPECTIVE CURVES
+            if (!P) { out.push(c); return; }   // PERSPECTIVE CURVES
+            let a = c[0]; P.forEach((p, k) => { const z = c[0][2] + (c[3][2] - c[0][2]) * (k + 1) / P.length, q = [a, [p[0], p[1], z], [p[2], p[3], z], k === P.length - 1 ? c[3] : [p[4], p[5], z]]; out.push(q); a = q[3]; }); });   // PERSPECTIVE CURVES
+          return out;   // PERSPECTIVE CURVES
+        }
         if (arc.canon) return arc.canon;
         let P = arc.pts.map(p => cam.project(p.p));
         if (arc.closed) {
@@ -32382,9 +32738,10 @@
       const V = BooleanEngine.V, pos = d.pos, tgt = d.tgt, par = d.par, VP = d.VP, axis = V.norm(V.sub(pos, tgt));
       const iVP = matrixInverse(VP), un = (x, y, z) => { const q = transformVertex([x, y, z], iVP); return [q[0], q[1], q[2]]; };
       const project = (p) => { const t = transformVertex(p, VP); return t ? [t[0] * 500, -t[1] * 500, t[2]] : [NaN, NaN, NaN]; };
+      const pw = (p) => { const t = transformVertex(p, VP); return t ? t[3] : 0; };   // PERSPECTIVE CURVES (v20261212b): a point's w, for an exact arc drawn true
       const ray = (x, y) => { const a = un(x / 500, -y / 500, 0.1), b = un(x / 500, -y / 500, 0.9), dd = V.norm(V.sub(b, a)); return par ? { o: V.sub(a, V.scale(dd, 50)), d: dd } : { o: pos, d: dd }; };
       const back = par ? V.scale(ray(0, 0).d, -1) : axis;
-      return { eye: pos, back, axis, ortho: par, project, ray, near: par ? 0 : 0.1, fwd: V.scale(axis, -1), data: d };
+      return { eye: pos, back, axis, ortho: par, project, ray, near: par ? 0 : 0.1, fwd: V.scale(axis, -1), data: d, pc: !!d.pc, pw };   // PERSPECTIVE CURVES (v20261212b): pc, pw
     };
     const BooleanDraw = {
       pass: null,                          // the token of the draw in progress; a marked object carries it
@@ -32414,7 +32771,7 @@
       // (booleanCameraFrom) so that a worker of the pool builds the same one from the same numbers; `data` travels.
       cameraOf(cam, VP) {
         const type = cam.projectionType || projectionType, par = type === 'orthographic' || type === 'oblique' || (cam.fovDegrees !== undefined && cam.fovDegrees < 5);
-        return booleanCameraFrom({ pos: cam.position.slice(0, 3), tgt: (cam.target || [0, 0, 0]).slice(0, 3), par, VP });
+        return booleanCameraFrom({ pos: cam.position.slice(0, 3), tgt: (cam.target || [0, 0, 0]).slice(0, 3), par, VP, pc: PerspCurve.on(VP) });   // PERSPECTIVE CURVES (v20261212b): pc - the setting and the camera, decided here (a worker reads the data only)
       },
 
       // THE BANDS of a piece (see the head of this block). `marginOf`: how far a band may be carried beyond a
@@ -32502,7 +32859,7 @@
       // the key of a remembered frame: the camera (the matrix, the projection, the eye) and the look (begin, BooleanPool.prepass)
       _frameSig(g, out, solids, VP, camera, collectIx) {
         const lookSig = JSON.stringify(g.booleanSettings) + '|' + solids.map(X => { const ob = out.ownerOf.get(X.id), sy = ob ? this._styleOf(ob) : {}; return [X.style.fill, X.style.side, sy.stroke, getEffectiveStrokeWidth(sy['stroke-width'] || 0), sy['stroke-linejoin'], sy['stroke-linecap'], sy['stroke-dasharray'], sy['stroke-opacity'], sy['fill-opacity'], sy['mix-blend-mode'], ob && ob.holdout === true ? 'H' : '', sy['stroke-miterlimit']].join(','); }).join(';');   // (v20261030h) + the owner's holdout; (v20261030zd) + the miter limit
-        return VP.map(r => r.join(',')).join(';') + '|' + (camera.projectionType || projectionType) + '|' + camera.position.join(',') + '|' + lookSig + '|' + (collectIx ? 1 : 0) + _lightFrameSig(solids, out.ownerOf);   // LIGHT (v20261031e): a light moved on a remembered frame recomputes the shade
+        return VP.map(r => r.join(',')).join(';') + '|' + (camera.projectionType || projectionType) + '|' + camera.position.join(',') + '|' + lookSig + '|' + (collectIx ? 1 : 0) + _lightFrameSig(solids, out.ownerOf) + (PerspCurve.on(VP) ? '|pc' : '');   // PERSPECTIVE CURVES (v20261212b): a frame remembered under the other setting is not this one   // LIGHT (v20261031e): a light moved on a remembered frame recomputes the shade
       },
       // THE TRIMS of an expression for a camera: what the pool prepared for this frame (BooleanPool), or the engine here and now
       _trims(st, expr, cam) {
@@ -32551,7 +32908,7 @@
             if (e.engine) n.engine = true;                 // (v20261003d) MaskRender.ENGINE_SURFACE_RANK reads it
             // (v20261006a) EXACT_GROUP_RANK - only when every operand is a CLOSED solid: a sheet or an open surface is no boundary of
             // a solid, and its pieces may pass through the others (boolean_draw_probe SH, 80 views: wrong with them in)
-            if (e.engine && e.face && frame.rankable !== false) { if (frame.rankable === undefined) frame.rankable = solids.every(X => X.kind !== 'sheet' && X.kind !== 'shell');
+            if (e.engine && e.face && frame.rankable !== false) { if (frame.rankable === undefined) frame.rankable = solids.every(X => X.kind !== 'sheet' && X.kind !== 'shell' && X.kind !== 'loft');   /* (v20261212h, X2) a loft has no implicit for the rays' ranking */
               if (frame.rankable) { n.engineFace = e.face; n.engineInk = e.ink || 0; n.engineCtx = frame.rankCtx || (frame.rankCtx = { expr, cam }); } }
             if (e.ix) n.ix = { ...e.ix };
             if (e.inkOf) n.inkOf = made.get(e.inkOf) || null;
@@ -32630,19 +32987,24 @@
       _carriers: new WeakMap(),
       EXACT_INSIDE_CLEAN: true,   // (v20261125d, near clip D8) an Exact object with the camera INSIDE it draws Clean (the engine has no inner wall); false = v20261125c
       isExact(s) { return !!(s && s.enabled && s.exactRender === true && (s.renderMode || 'clean') === 'clean' && !s.silhouetteMerge); },
+      // (v20261212h, X2) a loft's Exact: stored as renderMode 'mesh' + exactRender true - an older build opens it as Mesh, which is also
+      // what this build draws where the engine will not take the loft
+      isLoftExact(s) { return !!(s && s.enabled && s.exactRender === true && (s.renderMode || 'mesh') === 'mesh'); },
       exactRefusal(obj, why) {
         if (why) return why;
+        if (obj && obj.loftSettings && obj.loftSettings.enabled) { const r = BooleanGroup.loftSolidOf(obj); return r.ok ? '' : r.reason; }   // (v20261212h, X2)
         const st = BooleanGroup.operandStatus(obj);
         if (st.ok) return st.kind === 'sheet' ? 'has no depth.' : '';
         return String(st.reason || '').replace(/ to use it in a Boolean/g, ' for Exact').replace(/in a Boolean/g, 'with Exact').replace(/^A Boolean /, 'Exact ').replace(/\. A Boolean /g, '. Exact ');
       },
       carrierOf(obj) {
         let c = this._carriers.get(obj);
-        if (!c) { c = { isGroup: true, name: obj.name, children: [obj], booleanSettings: { enabled: true } }; this._carriers.set(obj, c); }
+        if (!c) { c = { isGroup: true, name: obj.name, children: [obj], booleanSettings: { enabled: true }, exactCarrier: true }; this._carriers.set(obj, c); }   // exactCarrier (v20261212h): exprOf takes an Exact loft only here
         c.name = obj.name; return c;
       },
       // is this path drawn Exact in a frame (Path.draw's own test, on the settings it resolves)
       wantsExact(obj) {
+        if (obj.loftSettings && obj.loftSettings.enabled) return this.isLoftExact(obj.loftSettings);   // (v20261212h, X2) Path.draw draws the loft, nothing else of it
         const rs = obj.revolveSettings || {};
         return this.isExact(rs) || (!rs.enabled && this.isExact(BooleanGroup.effectiveExtrude(obj)));
       },
@@ -32656,14 +33018,14 @@
         return true;
       },
       // the line under the Render select: why Exact draws Clean here, or nothing. A group's extrusion: its first refused object.
-      exactHint(el, sel) {
+      exactHint(el, sel, as) {   // as (v20261212h): what is drawn instead - 'Clean' (an extrusion, a revolve), 'Mesh' (a loft)
         if (!el) return;
         let text = '';
         if (sel) {
           const paths = [], walk = (n) => { if (n.isGroup) (n.children || []).forEach(walk); else paths.push(n); };
           walk(sel);
           const bad = paths.map(p => ({ p, why: this.exactRefusal(p, p._exactWhy) })).filter(x => x.why && x.p.visible !== false);
-          if (bad.length) text = (sel.isGroup ? bad[0].p.name + ' ' : 'This object ') + bad[0].why + ' Drawn as Clean' + (bad.length > 1 ? ' (and ' + (bad.length - 1) + ' more).' : '.');
+          if (bad.length) text = (sel.isGroup ? bad[0].p.name + ' ' : 'This object ') + bad[0].why + ' Drawn as ' + (as || 'Clean') + (bad.length > 1 ? ' (and ' + (bad.length - 1) + ' more).' : '.');
         }
         el.textContent = text;
         el.classList.toggle('is-warn', !!text);
@@ -34133,15 +34495,16 @@
         pathData += `M ${p0.x} ${p0.y} `;
         let k = 0;
         const count = vertices.length;
+        const _pc = PerspCurve.on(mvpMatrix);   // PERSPECTIVE CURVES (v20261211c): the outline follows the drawn curve
         while (k < count - 1) {
           const remaining = count - 1 - k;
           if (remaining >= 3) {
             const p1 = pt(k + 1), p2 = pt(k + 2), p3 = pt(k + 3);
-            if (p1 && p2 && p3) pathData += `C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y} `;
+            if (p1 && p2 && p3) { const pa = _pc ? pt(k) : null; const pcd = pa ? PerspCurve.cubic([pa.x, pa.y], [p1.x, p1.y], [p2.x, p2.y], [p3.x, p3.y], tVerts[k][3], tVerts[k + 1][3], tVerts[k + 2][3], tVerts[k + 3][3]) : null; pathData += pcd !== null ? pcd : `C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y} `; }   // PERSPECTIVE CURVES
             k += 3;
           } else if (remaining === 2) {
             const p1 = pt(k + 1), p2 = pt(k + 2);
-            if (p1 && p2) pathData += `Q ${p1.x} ${p1.y}, ${p2.x} ${p2.y} `;
+            if (p1 && p2) { const pa = _pc ? pt(k) : null; const pcd = pa ? PerspCurve.quad([pa.x, pa.y], [p1.x, p1.y], [p2.x, p2.y], tVerts[k][3], tVerts[k + 1][3], tVerts[k + 2][3]) : null; pathData += pcd !== null ? pcd : `Q ${p1.x} ${p1.y}, ${p2.x} ${p2.y} `; }   // PERSPECTIVE CURVES
             k += 2;
           } else {
             const p1 = pt(k + 1);
@@ -34166,6 +34529,7 @@
         }
         let pathData = '';
         let firstPoint = true;
+        const _pc = PerspCurve.on(mvpMatrix);   // PERSPECTIVE CURVES (v20261211c)
         segments.forEach(seg => {
           const t0 = transformVertex(seg.p0, mvpMatrix);
           const t1 = transformVertex(seg.p1, mvpMatrix);
@@ -34180,7 +34544,8 @@
               pathData += `M ${x0} ${y0} `;
               firstPoint = false;
             }
-            pathData += `C ${x1} ${y1}, ${x2} ${y2}, ${x3} ${y3} `;
+            const pcd = _pc ? PerspCurve.cubic([x0, y0], [x1, y1], [x2, y2], [x3, y3], t0[3], t1[3], t2[3], t3[3]) : null;   // PERSPECTIVE CURVES
+            pathData += pcd !== null ? pcd : `C ${x1} ${y1}, ${x2} ${y2}, ${x3} ${y3} `;
           } else {
             firstPoint = true;
           }
@@ -36014,6 +36379,212 @@
       const w = 0 + m3[0] * x + m3[1] * y + m3[2] * z + m3[3] * 1;
       if (Math.abs(w) < 1e-6) return null;
       return [r0 / w, r1 / w, r2 / w, w];
+    };
+
+    // --- PERSPECTIVE CURVES --- (v20261211c, _plans/PLAN-perspective-true-curves-261211.md option C, release 1; the owner 2026-12-11:
+    // "ok, lets fix it", "are we going with 4 split + better handles, 0.1 ?", "can you make it switch inside the settings panel?").
+    // A drawer that projects a 3D cubic's four control points and writes a C through them draws the TRUE picture only under a parallel
+    // camera. Under a perspective one (Perspective, 1-Point, 2-Point) the picture of a 3D cubic is a RATIONAL cubic: the same four projected
+    // points, each weighted by its w (projection is linear in homogeneous space: R(t) = sum B_i(t) w_i P_i / sum B_i(t) w_i). The plain C
+    // drifts off it - 9.82 units on the owner's Rect_1 (`_tests/persp_curve_owner39.json`), the box (which reads the true 3D curve) right.
+    // THE FIX, one curve at a time, the same on the canvas and in the file (the export clones the drawn tree; the masks cut the drawn d):
+    //   1. a curve whose drawn C is within TOL of its true picture is left EXACTLY as it is drawn today (a bound first - (wmax / wmin - 1) x
+    //      the control points' radius bounds the same-t distance, so nearly every curve stops there - then a measured two-way gap);
+    //   2. otherwise the handle LENGTHS are re-fitted on the same anchors and the same handle directions (the true end tangents): a pattern
+    //      search on the measured gap, started from today's handles and the standard-form midpoint fit (the plan's 3.2: `optfit`);
+    //   3. under Exact, a curve still more than TOL off is split in homogeneous space (de Casteljau on [x w, y w, w], in the standard form
+    //      - the end weights made equal) and each half goes through 1 - 3 again, at most MAX_DEPTH halvings. (Same Anchors, which stopped at 2, was removed in v20261212a:
+    //      its sides and caps drew a shared edge from different control points and could part by half a unit - the owner's finding.)
+    // The joints of a split are smooth (both pieces keep the true tangent there). Nothing in a file or in undo changes: Settings > Perspective
+    // Curves is an APP setting (dim-settings.perspCurves; absent = Exact), and old scenes are drawn true too.
+    // THE RULES. A drawer of a 3D cubic (or quadratic) asks `PerspCurve.on(M)` and, when it answers true, `PerspCurve.cubic(...)` /
+    // `PerspCurve.quad(...)`: null = write exactly what it wrote before; a string = the C pieces to write instead (from the same first point
+    // to the same last point). Off, a parallel camera (the matrix's bottom row [0, 0, 0, 1]: Orthographic, Oblique, 2D Mode's VP_2D) and a
+    // point behind the eye (w <= 0: NearClip's) answer null - the old bytes by construction. Release 1 adopters: getPathData's flat paths and
+    // caps (drawCubicBezier, drawBSpline - live round corners, text glyphs), the extrude's sides (generateLoftFaces, generateSimpleSideRibbon),
+    // the selection / hover outline (computePreviewPathData), the Pen / A tool hit test (penCurveHitTest reads the true curve) and the merged
+    // side's pointer polygon (_sideKeyAtAttach). Release 2 (v20261212b) adopters, through seg(): drawSurface (the Clean strips, Mesh quads,
+    // Layers, the revolve's caps, the end caps, the Silhouette's rims and meridian runs, the More Simple / Streamline outlines - every
+    // revolve, sweep and the extrusion's Mesh / Layers), drawLoft (Layers, Mesh quads, and since v20261212c its Curved Surface caps), the Fold (runD), the Boolean exact arcs
+    // (arcToCubics2D; cameraOf decides cam.pc). Not adopted (code read, not measured): the Spline Flow preset strips are fitted on screen through true
+    // samples (mapBezierSegment); a loft's cap with Curved Surface off is a polygon, as its band. Not yet: Snap, the lens (release 3).
+    const PerspCurve = {
+      TOL: 0.1, MAX_DEPTH: 6, N: 16, MAX_EVAL: 96,
+      OFF_FRAME: 3,   // (v20261212b) seg leaves a curve wholly past +-3 half-frames (one frame width beyond the frame's edge) as before
+      MODES: ['exact', 'off'],   // (v20261212a) Same Anchors removed, the owner 2026-12-12: "ok, remove it" - a stored 'anchors' reads as Exact (set)
+      mode: 'exact',   // written by PerspCurve.set only
+      stats: { asked: 0, bound: 0, kept: 0, fitted: 0, split: 0, pieces: 0, evals: 0, ms: 0, hits: 0, off: 0 },
+      _cache: new Map(),
+      set(m) {
+        const v = this.MODES.includes(m) ? m : 'exact'; if (v === this.mode) return false;
+        this.mode = v; this._cache.clear();
+        try { const cb = document.getElementById('perspCurvesCb'); if (cb && cb.checked !== (v === 'exact')) cb.checked = v === 'exact'; } catch (e) { }   // (v20261213a) the Settings checkbox: ticked = Exact
+        return true;
+      },
+      // THE ONE READER: may a curve drawn through M be corrected (a perspective matrix, the setting not Off)
+      on(M) { if (this.mode === 'off') return false; const r = M && M[3]; return !!(r && !(r[0] === 0 && r[1] === 0 && r[2] === 0 && r[3] === 1)); },
+      w(M, v) { return M[3][0] * v[0] + M[3][1] * v[1] + M[3][2] * (v[2] || 0) + M[3][3]; },
+      // a cubic drawn today as C s1, s2, s3 from s0 (screen points [x, y], the caller's own numbers); w its four weights
+      cubic(s0, s1, s2, s3, w0, w1, w2, w3) {
+        const D = [s0, s1, s2, s3];
+        if (!(w0 > 0 && w1 > 0 && w2 > 0 && w3 > 0)) return null;
+        const P = this._solve(D, [[s0[0] * w0, s0[1] * w0, w0], [s1[0] * w1, s1[1] * w1, w1], [s2[0] * w2, s2[1] * w2, w2], [s3[0] * w3, s3[1] * w3, w3]], [w0, w1, w2, w3]);
+        return P ? this.str(P) : null;
+      },
+      // ---- RELEASE 2 (v20261212b): a drawer whose projected points are SCREEN OBJECTS { x, y, w } (drawSurface's, drawLoft's toScreen;
+      // the Fold's proj, ...) asks seg(a, b, c, e) for the curve it writes as C b, c, e from a: null = write what it wrote before; else the
+      // pieces [[x1, y1, x2, y2, x3, y3], ...] from a to e. THE SEAM RULE (the owner's finding, v20261212a's R8): one 3D curve drawn by two
+      // faces - a strip's return run and the next strip's first run, a quad's far edge and the next quad's near edge, a crease - must come
+      // out as ONE curve, so seg solves every curve in ONE direction (its screen ends ordered by x, then y) and hands a caller that walks it
+      // the other way the same pieces reversed. A curve already within TOL is written as before by both, so the old seams stay old.
+      seg(a, b, c, e) {
+        if (!(a && b && c && e)) return null;
+        const rv = e.x < a.x || (e.x === a.x && e.y < a.y), p = rv ? e : a, q = rv ? c : b, r = rv ? b : c, t = rv ? a : e;
+        if (!(p.w > 0 && q.w > 0 && r.w > 0 && t.w > 0)) return null;
+        // a curve wholly past the window - its four points more than one frame width beyond the frame's edge on one side (OFF_FRAME) - is
+        // left as it was: no view shows it (the plan's 3.3: a revolve beside the eye paid 27 ms a frame for curves 700 units off the frame)
+        const L = this.OFF_FRAME * FRAME_SIZE / 2;
+        if ((p.x > L && q.x > L && r.x > L && t.x > L) || (p.x < -L && q.x < -L && r.x < -L && t.x < -L) || (p.y > L && q.y > L && r.y > L && t.y > L) || (p.y < -L && q.y < -L && r.y < -L && t.y < -L)) { this.stats.off++; return null; }
+        const W = [p.w, q.w, r.w, t.w], D = [[p.x, p.y], [q.x, q.y], [r.x, r.y], [t.x, t.y]];
+        const P = this._solve(D, D.map((v, i) => [v[0] * W[i], v[1] * W[i], W[i]]), W);
+        return P && rv ? this.rev(P, D[0]) : P;
+      },
+      // pieces from s, walked back: from their last end to s
+      rev(P, s) { const out = []; for (let k = P.length - 1; k >= 0; k--) { const st = k ? [P[k - 1][4], P[k - 1][5]] : s; out.push([P[k][2], P[k][3], P[k][0], P[k][1], st[0], st[1]]); } return out; },
+      // the pieces in a drawer's own spelling: ' C x y, x y, x y' (the spaced drawers), or 'Cx,y x,y x,y' (compact)
+      txt(P, compact) { let d = ''; for (const p of P) d += compact ? `C${p[0]},${p[1]} ${p[2]},${p[3]} ${p[4]},${p[5]}` : ` C ${p[0]} ${p[1]}, ${p[2]} ${p[3]}, ${p[4]} ${p[5]}`; return d; },
+      // a quadratic drawn today as Q s1, s2 from s0: its true picture is a rational quadratic; corrected pieces are C (degree-elevated)
+      quad(s0, s1, s2, w0, w1, w2) {
+        if (!(w0 > 0 && w1 > 0 && w2 > 0)) return null;
+        const e = (a, b) => [a[0] + (b[0] - a[0]) * 2 / 3, a[1] + (b[1] - a[1]) * 2 / 3];
+        const D = [s0, e(s0, s1), e(s2, s1), s2];
+        const h0 = [s0[0] * w0, s0[1] * w0, w0], h1 = [s1[0] * w1, s1[1] * w1, w1], h2 = [s2[0] * w2, s2[1] * w2, w2];
+        const eh = (a, b) => [a[0] + (b[0] - a[0]) * 2 / 3, a[1] + (b[1] - a[1]) * 2 / 3, a[2] + (b[2] - a[2]) * 2 / 3];
+        const P = this._solve(D, [h0, eh(h0, h1), eh(h2, h1), h2], [w0, w1, w2], [s0, s1, s2]);
+        return P ? this.str(P) : null;
+      },
+      // the d text of pieces: each [x1, y1, x2, y2, x3, y3], written as the drawers write a C
+      str(P) { let d = ''; for (const p of P) d += `C ${p[0]} ${p[1]}, ${p[2]} ${p[3]}, ${p[4]} ${p[5]} `; return d; },
+      // the true screen point at t of a 3D cubic (local control points c, matrix M) - for a hit test: null behind the eye
+      at3(c, M, t) {
+        const u = 1 - t, b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
+        const p = [0, 1, 2].map(k => b0 * (c[0][k] || 0) + b1 * (c[1][k] || 0) + b2 * (c[2][k] || 0) + b3 * (c[3][k] || 0));
+        return framePxSeen(p, M);
+      },
+      _solve(D, H, wq, q) {   // null = keep the curve; else its pieces (cached: a caller never changes them)
+        this.stats.asked++;
+        // 1. the bound: |R(t) - B(t)| <= (wmax / wmin - 1) * max |P_i - centroid| (the drawn curve's own control points: q for a quadratic)
+        const C = q || D; let wmin = Infinity, wmax = 0; for (const x of wq) { if (x < wmin) wmin = x; if (x > wmax) wmax = x; }
+        let cx = 0, cy = 0; for (const p of C) { cx += p[0]; cy += p[1]; } cx /= C.length; cy /= C.length;
+        let r = 0; for (const p of C) { const d = Math.hypot(p[0] - cx, p[1] - cy); if (d > r) r = d; }
+        if ((wmax / wmin - 1) * r <= this.TOL) { this.stats.bound++; return null; }
+        const key = D.map(p => p[0] + ',' + p[1]).join(';') + '|' + wq.join(',') + '|' + this.mode;
+        const hit = this._cache.get(key); if (hit !== undefined) { this.stats.hits++; return hit; }
+        const t0 = performance.now();
+        const Hs = this._std(H);
+        let res;
+        // 2. the measured gap of today's curve
+        if (this._gap(D, Hs) <= this.TOL) { this.stats.kept++; res = null; }
+        else {
+          const P = this._piece(D, Hs, 0, true);
+          if (!P) res = null;
+          else { if (P.length > 1) this.stats.split++; else this.stats.fitted++; this.stats.pieces += P.length; res = P; }   // (v20261212b) the pieces; cubic / quad write them, seg hands them out
+        }
+        this.stats.ms += performance.now() - t0;
+        if (this._cache.size > 4096) this._cache.clear();
+        this._cache.set(key, res);
+        return res;
+      },
+      // the standard form: H_i * r^i, r = (w0 / w3)^(1/3) - the same curve, the end weights equal (a parameter nearer a polynomial's)
+      _std(H) { const r = Math.cbrt(H[0][2] / H[3][2]); let f = 1; return H.map(h => { const o = [h[0] * f, h[1] * f, h[2] * f]; f *= r; return o; }); },
+      _R(H, t) { const u = 1 - t, b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
+        const W = b0 * H[0][2] + b1 * H[1][2] + b2 * H[2][2] + b3 * H[3][2];
+        return [(b0 * H[0][0] + b1 * H[1][0] + b2 * H[2][0] + b3 * H[3][0]) / W, (b0 * H[0][1] + b1 * H[1][1] + b2 * H[2][1] + b3 * H[3][1]) / W]; },
+      _Rd(H, t) { const u = 1 - t, b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t, e0 = 3 * u * u, e1 = 6 * u * t, e2 = 3 * t * t;
+        const W = b0 * H[0][2] + b1 * H[1][2] + b2 * H[2][2] + b3 * H[3][2], X = b0 * H[0][0] + b1 * H[1][0] + b2 * H[2][0] + b3 * H[3][0], Y = b0 * H[0][1] + b1 * H[1][1] + b2 * H[2][1] + b3 * H[3][1];
+        const dW = e0 * (H[1][2] - H[0][2]) + e1 * (H[2][2] - H[1][2]) + e2 * (H[3][2] - H[2][2]);
+        const dX = e0 * (H[1][0] - H[0][0]) + e1 * (H[2][0] - H[1][0]) + e2 * (H[3][0] - H[2][0]);
+        const dY = e0 * (H[1][1] - H[0][1]) + e1 * (H[2][1] - H[1][1]) + e2 * (H[3][1] - H[2][1]);
+        return [(dX * W - X * dW) / (W * W), (dY * W - Y * dW) / (W * W)]; },
+      _B(D, t) { const u = 1 - t, b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
+        return [b0 * D[0][0] + b1 * D[1][0] + b2 * D[2][0] + b3 * D[3][0], b0 * D[0][1] + b1 * D[1][1] + b2 * D[2][1] + b3 * D[3][1]]; },
+      _Bd(D, t) { const u = 1 - t, e0 = 3 * u * u, e1 = 6 * u * t, e2 = 3 * t * t;
+        return [e0 * (D[1][0] - D[0][0]) + e1 * (D[2][0] - D[1][0]) + e2 * (D[3][0] - D[2][0]), e0 * (D[1][1] - D[0][1]) + e1 * (D[2][1] - D[1][1]) + e2 * (D[3][1] - D[2][1])]; },
+      // the distance from p to a curve (f / fd: its point and derivative) near t: Gauss-Newton from t or from the last sample's answer,
+      // whichever is nearer; every number is a real distance to a real point of the curve, so it is never BELOW the true distance (the
+      // gap errs on the safe side). One start, not two: the same gaps to 3e-13 on 141 fitted corpus curves, half the time.
+      _near(p, f, fd, C, t, prev) {
+        let s = t;
+        if (prev !== undefined) { const a = f(C, t), b = f(C, prev); if (Math.hypot(b[0] - p[0], b[1] - p[1]) < Math.hypot(a[0] - p[0], a[1] - p[1])) s = prev; }
+        let best = Infinity, bt = s;
+        for (let k = 0; k < 5; k++) {
+          const c = f(C, s), dx = c[0] - p[0], dy = c[1] - p[1], dd = Math.hypot(dx, dy);
+          if (dd < best) { best = dd; bt = s; }
+          const d = fd(C, s), q = d[0] * d[0] + d[1] * d[1]; if (!(q > 1e-24)) break;
+          const ns = Math.max(0, Math.min(1, s - (dx * d[0] + dy * d[1]) / q)); if (Math.abs(ns - s) < 1e-9) break; s = ns;
+        }
+        this._lastT = bt; return best;
+      },
+      // the two-way gap between the drawn cubic D and the true rational H, at N - 1 inner samples each way
+      _gap(D, H) {
+        this.stats.evals++;
+        const N = this.N; let g = 0, pa, pb;
+        for (let i = 1; i < N; i++) {
+          const t = i / N;
+          const a = this._near(this._R(H, t), this._B, this._Bd, D, t, pa); pa = this._lastT; if (a > g) g = a;
+          const b = this._near(this._B(D, t), this._R, this._Rd, H, t, pb); pb = this._lastT; if (b > g) g = b;
+        }
+        return g;
+      },
+      _proj(h) { return [h[0] / h[2], h[1] / h[2]]; },
+      // one piece from screen A to screen B on the true curve H (standard form): [[x1, y1, x2, y2, x3, y3], ...], or null = keep today's
+      // (only at the top: a piece that needs no change below the top is written as its own plain projection)
+      _piece(D, H, depth, split) {
+        const F = this._fit(D, H);
+        if (depth === 0 && !split) return F && F.g < F.g0 ? [F.c] : null;
+        if (F && (F.g <= this.TOL || depth >= this.MAX_DEPTH || !split)) return [F.c];
+        if (!split || depth >= this.MAX_DEPTH) return null;
+        // 3. split at the standard form's middle, in homogeneous space
+        const L = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+        const a1 = L(H[0], H[1]), a2 = L(H[1], H[2]), a3 = L(H[2], H[3]), b1 = L(a1, a2), b2 = L(a2, a3), c = L(b1, b2);
+        const M = this._proj(c), Hl = this._std([H[0], a1, b1, c]), Hr = this._std([c, b2, a3, H[3]]);
+        const out = [];
+        for (const [Hh, A, B] of [[Hl, D[0], M], [Hr, M, D[3]]]) {
+          const Dh = [A, this._proj(Hh[1]), this._proj(Hh[2]), B];
+          if (this._gap(Dh, Hh) <= this.TOL) { out.push([Dh[1][0], Dh[1][1], Dh[2][0], Dh[2][1], B[0], B[1]]); continue; }
+          const sub = this._piece(Dh, Hh, depth + 1, true);
+          if (sub) out.push(...sub); else out.push([Dh[1][0], Dh[1][1], Dh[2][0], Dh[2][1], B[0], B[1]]);
+        }
+        return out;
+      },
+      // the handle lengths on the same anchors and directions (D's handles: the true end tangents), searched on the measured gap
+      _fit(D, H) {
+        const d1 = [D[1][0] - D[0][0], D[1][1] - D[0][1]], d2 = [D[2][0] - D[3][0], D[2][1] - D[3][1]];
+        if (!(Math.hypot(d1[0], d1[1]) > 1e-9 && Math.hypot(d2[0], d2[1]) > 1e-9)) return null;
+        const mk = (a, b) => [D[0], [D[0][0] + a * d1[0], D[0][1] + a * d1[1]], [D[3][0] + b * d2[0], D[3][1] + b * d2[1]], D[3]];
+        let a = 1, b = 1, g = this._gap(D, H); const g0 = g;
+        { // the standard-form midpoint fit: a d1 + b d2 = (8 M - 4 P0 - 4 P3) / 3
+          const M = this._R(H, 0.5), rx = (8 * M[0] - 4 * D[0][0] - 4 * D[3][0]) / 3, ry = (8 * M[1] - 4 * D[0][1] - 4 * D[3][1]) / 3, det = d1[0] * d2[1] - d1[1] * d2[0];
+          if (Math.abs(det) > 1e-12 * Math.hypot(d1[0], d1[1]) * Math.hypot(d2[0], d2[1])) {
+            const am = (rx * d2[1] - ry * d2[0]) / det, bm = (d1[0] * ry - d1[1] * rx) / det;
+            if (am > 0 && bm > 0 && am < 8 && bm < 8) { const gm = this._gap(mk(am, bm), H); if (gm < g) { g = gm; a = am; b = bm; } }
+          }
+        }
+        let st = 0.25, n = 2;
+        const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]];
+        while (st > 1 / 1024 && n < this.MAX_EVAL && g > this.TOL * 0.5) {   // a curve fitted to half the tolerance is done (its margin for the samples)
+          let moved = false;
+          for (const [da, db] of DIRS) {
+            const a2 = a * (1 + da * st), b2 = b * (1 + db * st); n++;
+            const g2 = this._gap(mk(a2, b2), H);
+            if (g2 < g) { g = g2; a = a2; b = b2; moved = true; break; }
+            if (n >= this.MAX_EVAL) break;
+          }
+          if (!moved) st /= 2;
+        }
+        const c = mk(a, b);
+        return { c: [c[1][0], c[1][1], c[2][0], c[2][1], c[3][0], c[3][1]], g, g0 };
+      },
     };
 
     // --- NEAR CLIP --- (v20261123c, PLAN-perspective-near-clip-261123 N1; owner: "we still have the same issue for the grid and objects
@@ -63310,15 +63881,17 @@
       // report of 2026-11-11, "when I rotate a scene with a light, the side color of the object flickers" - 97 of 240 orbit frames of the tilted pole jumped more
       // than 8 grey levels (the largest 55). Measured on the way: length weights with the per-sample flip kept made it WORSE (136 - the long silhouette rulings
       // then carry the coin toss); (N . v) N gives a silhouette sample no weight at all and still turns a piece seen from its inside toward the eye.
-      { let Wt = 0; const XW = [0, 0, 0], NW = [0, 0, 0], unit = (q) => { const N = p.face.solid.normalAt(p.face.tag, q), l = Math.hypot(N[0], N[1], N[2]) || 1; return [N[0] / l, N[1] / l, N[2] / l]; };
+      // (v20261212h, X2) an Exact loft's wall answers at the piece's own (u, v) - the arcs carry them (face.loftUV); a search by world point cost 180 - 230 ms a frame in X1
+      const _nAt = p.face.loftUV ? (pt) => (Number.isFinite(pt.u) && Number.isFinite(pt.v) ? p.face.N(pt.u, pt.v) : p.face.solid.normalAt(p.face.tag, pt.p)) : (pt) => p.face.solid.normalAt(p.face.tag, pt.p);
+      { let Wt = 0; const XW = [0, 0, 0], NW = [0, 0, 0], unit = (pt) => { const N = _nAt(pt), l = Math.hypot(N[0], N[1], N[2]) || 1; return [N[0] / l, N[1] / l, N[2] / l]; };
         for (const l of p.loops) for (const a of l.arcs) { const P = a.pts; for (let i = 0; i + 1 < P.length; i++) {
           const q0 = P[i].p, q1 = P[i + 1].p, w = Math.hypot(q1[0] - q0[0], q1[1] - q0[1], q1[2] - q0[2]); if (!(w > 1e-12)) continue;
-          const n0 = unit(q0), n1 = unit(q1), m = [(q0[0] + q1[0]) / 2, (q0[1] + q1[1]) / 2, (q0[2] + q1[2]) / 2], v = eye.w ? vectorSubtract(eye.E, m) : eye.E, vl = Math.hypot(v[0], v[1], v[2]) || 1;
+          const n0 = unit(P[i]), n1 = unit(P[i + 1]), m = [(q0[0] + q1[0]) / 2, (q0[1] + q1[1]) / 2, (q0[2] + q1[2]) / 2], v = eye.w ? vectorSubtract(eye.E, m) : eye.E, vl = Math.hypot(v[0], v[1], v[2]) || 1;
           const nm = [(n0[0] + n1[0]) / 2, (n0[1] + n1[1]) / 2, (n0[2] + n1[2]) / 2], c = (nm[0] * v[0] + nm[1] * v[1] + nm[2] * v[2]) / vl;
           for (let k = 0; k < 3; k++) { NW[k] += w * c * nm[k]; XW[k] += w * m[k]; } Wt += w; } }
         if (Wt > 0 && Math.hypot(NW[0], NW[1], NW[2]) > 1e-6 * Wt) return lightShadeHex(fill, NW, [XW[0] / Wt, XW[1] / Wt, XW[2] / Wt], eye); }
       // a piece wholly on the silhouette (a sliver): the old sum, so it still has a shade
-      for (const l of p.loops) for (const a of l.arcs) { const P = a.pts; for (let i = 0; i < P.length; i += Math.max(1, P.length >> 3)) { const q = P[i].p, N = p.face.solid.normalAt(p.face.tag, q), v = eye.w ? vectorSubtract(eye.E, q) : eye.E, sg = vectorDot(N, v) < 0 ? -1 : 1; NS[0] += sg * N[0]; NS[1] += sg * N[1]; NS[2] += sg * N[2]; } }
+      for (const l of p.loops) for (const a of l.arcs) { const P = a.pts; for (let i = 0; i < P.length; i += Math.max(1, P.length >> 3)) { const q = P[i].p, N = _nAt(P[i]), v = eye.w ? vectorSubtract(eye.E, q) : eye.E, sg = vectorDot(N, v) < 0 ? -1 : 1; NS[0] += sg * N[0]; NS[1] += sg * N[1]; NS[2] += sg * N[2]; } }
       return lightShadeHex(fill, NS, X, eye);
     };
     const _lightFrameSig = (solids, ownerOf) => !_dimLights.length ? '' : '|L' + JSON.stringify(_dimLights.map(L => [L.P, L.dir, L.kind, L.rgb, L.I, L.falloff, L.range, L.cone && L.cone.half, L.cone && L.cone.cosInner])) + sceneRender.ambient + solids.map(X => { const ob = ownerOf.get(X.id); return ob && !_lightShadeOn(ob) ? '0' : (ob && _dimLightsScoped ? _dimLights.map(L => _lightReaches(L, ob) ? 1 : 0).join('') : '1'); }).join('');   // (v20261112e) which lights reach each owner, only when a light has a group reach (the old string otherwise)
@@ -68083,10 +68656,42 @@
       static NC_PRETEST = true;         // (v20261126c, near clip D1d-2) a merge that MAY cross the eye's plane is drawn cut from the start (one pass, no first pass thrown away); false = v20261126b
       static NC_MERGE_CUT_MSS = true;   // (v20261126b, near clip D1c) More Simple / Streamline keep their merge while crossing too (pieces filled from cut rings, outlines cut as open runs); false = their plain-strip fall-back, v20261126a
       static NC_INSIDE_FAR = true;      // (v20261125f, D1b - M6) that fill with the eye INSIDE its solid sorts at its farthest uncut ring; false = the uncut rings' mean (the probe's control)
+      static LOFT_CAP_CURVES = true;    // (v20261212c) a Curved Surface loft's caps are the end row's own cubics (_loftRowCubics), the band's first / last V edges; false = the straight polygon of v20261212b (a probe's control)
+      static LOFT_ROW_PROFILE = true;
+      static SURF_ROW_PROFILE = true;
+      static SURF_ROW_CORNERS = true;   // (v20261212f, C0) the corner columns; false = the pieces only (the stepped case: a probe's control)   // (v20261212f, C0) drawSurface's Mesh rows are the profile's own pieces and a profile corner between two samples is a column of its own; false = v20261212e (a probe's control)
+      // THE CORNER RULE, ONE COPY (v20261212f, lifted from the loft's rows of v20261212d): a joint of a profile is a CORNER when the unit tangents
+      // of the segments on its two sides meet at dot <= 0.7 (the revolve's isCorner number); a zero-length segment is no side of the joint - the
+      // nearest segment with length is read. P = an ArcLen table's records ({ segment, length }); W = a matrix the points are taken through
+      // (the loft's world), or null for the profile's own space. drawLoft (_rowCorners) and drawSurface's Mesh (its corner columns) read it.
+      static JOINT_CORNER_DOT = 0.7;
+      static jointTangent(g, atEnd, W) {
+        const T = W ? (q) => { const v = transformVertex(q, W); return [v[0], v[1], v[2]]; } : (q) => q;
+        const cands = atEnd ? [[g.p3, g.p2], [g.p3, g.p1], [g.p3, g.p0]] : [[g.p1, g.p0], [g.p2, g.p0], [g.p3, g.p0]];
+        for (const [q, r] of cands) { const a = T(q), b = T(r), dx = a[0] - b[0], dy = a[1] - b[1], dz = (a[2] || 0) - (b[2] || 0), l = Math.hypot(dx, dy, dz); if (l > 1e-9) return [dx / l, dy / l, dz / l]; }
+        return null;
+      }
+      static jointIsCorner(P, k, closed, W) {
+        const n = P.length; let a = null, b = null;
+        for (let g = 1, i = k - 1; !a && g <= n && (closed || i >= 0); g++, i--) { if (P[(i + n) % n].length > 1e-9) a = Path.jointTangent(P[(i + n) % n].segment, true, W); }
+        for (let g = 1, i = k; !b && g <= n && (closed || i < n); g++, i++) { if (P[i % n].length > 1e-9) b = Path.jointTangent(P[i % n].segment, false, W); }
+        if (!a || !b) return true;
+        return (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) <= Path.JOINT_CORNER_DOT;
+      }
+      static LOFT_FLAT_CORNERS = true;   // (v20261212g) a loft with Curved Surface OFF keeps a profile corner between two samples: a column (a U edge) of its own there, its rows straight chords to it - the box's way since v20261212f; false = the chord across the corner, v20261212f (a probe's control)
+      static LOFT_ROW_JOINT_EDGES = true;   // (v20261212d) a profile CORNER between two samples gets a U edge of its own, and the quad is split there (the research session's decision, 2026-12-12); false = one quad a row edge (a probe's control)   // (v20261212d) a Curved Surface loft's rows are its profiles' own curves between the samples (_loftRowPieces); false = the Catmull-Rom rows of v20261212c (a probe's control)
       static NC_KEEP_PLANE = true;      // (v20261125e, near clip D7) a cut STRAIGHT extrusion wall keeps the plane of its corners as its depth record (_nearClipRibbon's planeOf); false = v20261125d
       static SEAM_SKIP_INSIDE = true;   // (v20261125d, near clip D9) a whole untapered revolve's two seam caps are skipped while the eye is inside its solid; false = v20261125c
       // (v20261125d, near clip D8 / D9) is THIS camera's eye inside the object's solid - a perspective eye only (a parallel camera's is at
       // infinity); the engine's own exact test (BooleanGroup.eyeInside). false when the engine cannot read the object.
+      // (v20261212h, X2) THE EXACT LOFT'S INPUTS: drawLoft's own profile chains, pieces and blend (the draw in progress hands its own;
+      // otherwise drawLoft runs up to the pieces and returns - nothing drawn). null: the loft cannot be read (no target, no pieces).
+      _loftExactInputs() {
+        if (this._loftCtxLive) return this._loftCtxLive;
+        this._loftCtxOnly = true; this._loftCtxOut = null;
+        try { this.drawLoft([], createIdentityMatrix(), this.getWorldMatrix()); } finally { this._loftCtxOnly = false; }
+        const c = this._loftCtxOut; this._loftCtxOut = null; return c;
+      }
       _eyeInsideSolid(cam) {
         const e = resolveEyeForObject(this, cam || activeCamera); if (e.w !== 1) return false;
         try { return BooleanGroup.eyeInside(this, e.E) === true; } catch (err) { return false; }
@@ -73558,7 +74163,8 @@
                     } else {
                       if (!started) { const a = keep(proj(en.p0)); d += `M ${a[0]} ${a[1]} `; started = true; last = a; }
                       const c1 = proj(en.p1), c2 = proj(en.p2), b = keep(proj(en.p3));
-                      d += `C ${c1[0]} ${c1[1]}, ${c2[0]} ${c2[1]}, ${b[0]} ${b[1]} `;
+                      const _pcP = PerspCurve.on(foldMVP) ? PerspCurve.seg(_ncP(last), _ncP(c1), _ncP(c2), _ncP(b)) : null;   // PERSPECTIVE CURVES (v20261212b, release 2): a fold's curve drawn true - the crease two pieces share, one solve
+                      d += _pcP ? PerspCurve.txt(_pcP).trim() + ' ' : `C ${c1[0]} ${c1[1]}, ${c2[0]} ${c2[1]}, ${b[0]} ${b[1]} `;   // PERSPECTIVE CURVES
                       if (segs) segs.push({ k: 'C', p: [_ncP(last), _ncP(c1), _ncP(c2), _ncP(b)] }); last = b;
                     }
                   }
@@ -74568,6 +75174,7 @@
           }
 
           if (loftActive) {
+            this._loftExactIx = collectIx || !externalFaceList;   // (v20261212h, X2) an Exact loft's depth records: the Exact extrusion's rule
             this.drawLoft(faceList, _worldVP, modelMatrix, _loftTargetObj);   // THE WORLD VP (v20261203a)
           }
           if (bandActive) this.drawBandFaces(faceList, vpMatrix, modelMatrix, collectIx);   // v20260907a
@@ -75112,6 +75719,7 @@
           }
 
           let firstPoint = true;
+          const _pc = PerspCurve.on(mvpMatrix);   // PERSPECTIVE CURVES (v20261211c)
 
           segments.forEach(seg => {
             const t_p0 = transformVertex(seg.p0, mvpMatrix);
@@ -75133,7 +75741,8 @@
                 pathData += `M ${x0} ${y0} `;
                 firstPoint = false;
               }
-              pathData += `C ${x1} ${y1}, ${x2} ${y2}, ${x3} ${y3} `;
+              const pcd = _pc ? PerspCurve.cubic([x0, y0], [x1, y1], [x2, y2], [x3, y3], t_p0[3], t_p1[3], t_p2[3], t_p3[3]) : null;   // PERSPECTIVE CURVES
+              pathData += pcd !== null ? pcd : `C ${x1} ${y1}, ${x2} ${y2}, ${x3} ${y3} `;
             } else {
               firstPoint = true;
             }
@@ -75153,6 +75762,7 @@
 
         // Transform all vertices first (bulk optimize)
         const tVerts = this.localVertices.map(v => transformVertex(v, mvpMatrix));
+        const _pc = PerspCurve.on(mvpMatrix);   // PERSPECTIVE CURVES (v20261211c): the true picture under a perspective camera
 
         // Helper to format point from pre-transformed list
         const pt = (idx) => {
@@ -75191,7 +75801,9 @@
               const p2 = pt(baseIdx + 2);
               const p3 = pt(baseIdx + 3);
               if (p1 && p2 && p3) {
-                pathData += `C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y} `;
+                const pa = _pc ? pt(baseIdx) : null;   // PERSPECTIVE CURVES
+                const pcd = pa ? PerspCurve.cubic([pa.x, pa.y], [p1.x, p1.y], [p2.x, p2.y], [p3.x, p3.y], tVerts[baseIdx][3], tVerts[baseIdx + 1][3], tVerts[baseIdx + 2][3], tVerts[baseIdx + 3][3]) : null;   // PERSPECTIVE CURVES
+                pathData += pcd !== null ? pcd : `C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y} `;
               }
               k += 3;
             }
@@ -75199,7 +75811,9 @@
               const p1 = pt(baseIdx + 1);
               const p2 = pt(baseIdx + 2);
               if (p1 && p2) {
-                pathData += `Q ${p1.x} ${p1.y}, ${p2.x} ${p2.y} `;
+                const pa = _pc ? pt(baseIdx) : null;   // PERSPECTIVE CURVES
+                const pcd = pa ? PerspCurve.quad([pa.x, pa.y], [p1.x, p1.y], [p2.x, p2.y], tVerts[baseIdx][3], tVerts[baseIdx + 1][3], tVerts[baseIdx + 2][3]) : null;   // PERSPECTIVE CURVES
+                pathData += pcd !== null ? pcd : `Q ${p1.x} ${p1.y}, ${p2.x} ${p2.y} `;
               }
               k += 2;
             }
@@ -75301,6 +75915,8 @@
           };
         };
 
+        // PERSPECTIVE CURVES (v20261211c): the front run (A) and the back run (B) of a curved face are each a 3D curve - drawn true
+        const _pcA = PerspCurve.on(mvpA), _pcB = PerspCurve.on(mvpB);
         segmentsA.forEach((segA, i) => {
           const segB = segsB[i] || segA; // Safety fallback
 
@@ -75368,7 +75984,8 @@
 
               if (sp0.a && sp2.a && sp0.b && sp2.b && sp1.a && sp1.b) {   // (v20261123h) + the control point: NEAR CLIP can null it
                 d = `M ${sp0.a.x} ${sp0.a.y} `;
-                d += `Q ${sp1.a.x} ${sp1.a.y}, ${sp2.a.x} ${sp2.a.y} `; // Curve down A
+                const _pqA = _pcA ? PerspCurve.quad([sp0.a.x, sp0.a.y], [sp1.a.x, sp1.a.y], [sp2.a.x, sp2.a.y], PerspCurve.w(mvpA, segA.p0), PerspCurve.w(mvpA, segA.p1), PerspCurve.w(mvpA, segA.p2)) : null;   // PERSPECTIVE CURVES
+                d += _pqA !== null ? _pqA : `Q ${sp1.a.x} ${sp1.a.y}, ${sp2.a.x} ${sp2.a.y} `; // Curve down A
 
                 // Bottom Edge (Curve A->B at sp2)
                 if (sp2.cp1 && sp2.cp2) {
@@ -75377,7 +75994,8 @@
                   d += `L ${sp2.b.x} ${sp2.b.y} `;
                 }
 
-                d += `Q ${sp1.b.x} ${sp1.b.y}, ${sp0.b.x} ${sp0.b.y} `; // Curve up B (Reverse)
+                const _pqB = _pcB ? PerspCurve.quad([sp2.b.x, sp2.b.y], [sp1.b.x, sp1.b.y], [sp0.b.x, sp0.b.y], PerspCurve.w(mvpB, segB.p2), PerspCurve.w(mvpB, segB.p1), PerspCurve.w(mvpB, segB.p0)) : null;   // PERSPECTIVE CURVES
+                d += _pqB !== null ? _pqB : `Q ${sp1.b.x} ${sp1.b.y}, ${sp0.b.x} ${sp0.b.y} `; // Curve up B (Reverse)
 
                 // Top Edge (Curve B->A at sp0)
                 if (sp0.cp1 && sp0.cp2) {
@@ -75402,7 +76020,8 @@
 
               if (sp0.a && sp3.a && sp0.b && sp3.b && sp1.a && sp1.b && sp2.a && sp2.b) {   // (v20261123h) + the control points: NEAR CLIP can null them
                 d = `M ${sp0.a.x} ${sp0.a.y} `;
-                d += `C ${sp1.a.x} ${sp1.a.y}, ${sp2.a.x} ${sp2.a.y}, ${sp3.a.x} ${sp3.a.y} `;
+                const _pdA = _pcA ? PerspCurve.cubic([sp0.a.x, sp0.a.y], [sp1.a.x, sp1.a.y], [sp2.a.x, sp2.a.y], [sp3.a.x, sp3.a.y], PerspCurve.w(mvpA, segA.p0), PerspCurve.w(mvpA, segA.p1), PerspCurve.w(mvpA, segA.p2), PerspCurve.w(mvpA, segA.p3)) : null;   // PERSPECTIVE CURVES
+                d += _pdA !== null ? _pdA : `C ${sp1.a.x} ${sp1.a.y}, ${sp2.a.x} ${sp2.a.y}, ${sp3.a.x} ${sp3.a.y} `;
 
                 // Bottom Edge (Curve A->B at sp3)
                 if (sp3.cp1 && sp3.cp2) {
@@ -75412,7 +76031,8 @@
                 }
 
                 // Reverse Curve up B (sp3.b -> sp0.b)
-                d += `C ${sp2.b.x} ${sp2.b.y}, ${sp1.b.x} ${sp1.b.y}, ${sp0.b.x} ${sp0.b.y} `;
+                const _pdB = _pcB ? PerspCurve.cubic([sp3.b.x, sp3.b.y], [sp2.b.x, sp2.b.y], [sp1.b.x, sp1.b.y], [sp0.b.x, sp0.b.y], PerspCurve.w(mvpB, segB.p3), PerspCurve.w(mvpB, segB.p2), PerspCurve.w(mvpB, segB.p1), PerspCurve.w(mvpB, segB.p0)) : null;   // PERSPECTIVE CURVES
+                d += _pdB !== null ? _pdB : `C ${sp2.b.x} ${sp2.b.y}, ${sp1.b.x} ${sp1.b.y}, ${sp0.b.x} ${sp0.b.y} `;
 
                 // Top Edge (Curve B->A at sp0)
                 if (sp0.cp1 && sp0.cp2) {
@@ -76772,6 +77392,10 @@
           if (!t) return null;
           return { x: (t[0] * FRAME_SIZE) / 2, y: (-t[1] * FRAME_SIZE) / 2, z: t[2], w: t[3] };
         };
+        // PERSPECTIVE CURVES (v20261212b, release 2): every curve drawSurface writes from projected control points (Clean strips, Mesh
+        // quads, Layers, the revolve's caps, the sweep's end caps, the Silhouette's rims and meridian runs, the More Simple / Streamline
+        // outlines) is drawn as its true picture through PerspCurve.seg - one solve an edge, so two faces that share it share its pieces
+        const _PC = PerspCurve.on(mvp);   // PERSPECTIVE CURVES
 
         // --- Determine render mode (clean / mesh / layer) ---
         const renderMode = ss.renderMode || (cleanRender ? 'clean' : 'mesh');
@@ -77193,13 +77817,15 @@
               const da = span / pieces, k = 4 / 3 * Math.tan(da / 4);
               let s0 = W(P3(r, h, a0)); if (!s0) return false; _push(s0);
               acc.d += (first ? 'M' : 'L') + `${s0.x},${s0.y}`;   // L = the radial chord into this arc
+              let _pcAt = s0;   // PERSPECTIVE CURVES (v20261212b): the arc's pen
               for (let i = 0; i < pieces; i++) {
                 const aa = a0 + da * i, ab = aa + da;
                 const pa = P3(r, h, aa), pb = P3(r, h, ab), ta = dP3(r, h, aa), tb = dP3(r, h, ab);
                 const c1 = W([pa[0] + k * ta[0], pa[1] + k * ta[1], pa[2] + k * ta[2]]);
                 const c2 = W([pb[0] - k * tb[0], pb[1] - k * tb[1], pb[2] - k * tb[2]]);
                 const s3 = W(pb); if (!c1 || !c2 || !s3) return false;
-                acc.d += `C${c1.x},${c1.y} ${c2.x},${c2.y} ${s3.x},${s3.y}`; _push(s3); _chk(c1); _chk(c2);
+                const _pcP = _PC ? PerspCurve.seg(_pcAt, c1, c2, s3) : null; _pcAt = s3;   // PERSPECTIVE CURVES
+                acc.d += _pcP ? PerspCurve.txt(_pcP, true) : `C${c1.x},${c1.y} ${c2.x},${c2.y} ${s3.x},${s3.y}`; _push(s3); _chk(c1); _chk(c2);   // PERSPECTIVE CURVES
                 if (_bk) _bkChain([[WW(pa), WW([pa[0] + k * ta[0], pa[1] + k * ta[1], pa[2] + k * ta[2]]), WW([pb[0] - k * tb[0], pb[1] - k * tb[1], pb[2] - k * tb[2]]), WW(pb)]], first && i === 0);
               }
               return true;
@@ -77518,7 +78144,8 @@
                   const s1 = toScreen(p1_3d);
                   const s2 = toScreen(p2_3d);
                   if (!s1 || !s2) continue;
-                  dStr += `C${s1.x},${s1.y} ${s2.x},${s2.y} ${s3.x},${s3.y}`; if (_ncSeg) _ncSeg.push({ k: 'C', p: [s0, s1, s2, s3] });
+                  const _pcP = _PC ? PerspCurve.seg(s0, s1, s2, s3) : null;   // PERSPECTIVE CURVES (v20261212b)
+                  dStr += _pcP ? PerspCurve.txt(_pcP, true) : `C${s1.x},${s1.y} ${s2.x},${s2.y} ${s3.x},${s3.y}`; if (_ncSeg) _ncSeg.push({ k: 'C', p: [s0, s1, s2, s3] });   // PERSPECTIVE CURVES
                   sumZ += s0.z + s1.z + s2.z + s3.z; zCount += 4;
                 } else {
                   // Line segment
@@ -78597,6 +79224,14 @@
 
                 // Edge 1: V-edge at frameA forward (all segments in chain)
                 let d = `M ${sp0A.x} ${sp0A.y}`;
+                // PERSPECTIVE CURVES (v20261212b): the strip's pen, and one curve of it as its true pieces (the ring's segments follow the d) or the old text
+                let pcAt = sp0A;   // PERSPECTIVE CURVES
+                const pcCurve = (c1, c2, e, old) => {   // PERSPECTIVE CURVES
+                  const P = _PC ? PerspCurve.seg(pcAt, c1, c2, e) : null; pcAt = e;   // PERSPECTIVE CURVES
+                  if (!P) { if (ringSegs) ringTo(c1, c2, e); return old; }   // PERSPECTIVE CURVES
+                  if (ringSegs) for (const p of P) ringTo({ x: p[0], y: p[1] }, { x: p[2], y: p[3] }, { x: p[4], y: p[5] });   // PERSPECTIVE CURVES
+                  return PerspCurve.txt(P);   // PERSPECTIVE CURVES
+                };
                 // NEAR CLIP (v20261123j, N5a): the strip's segments, recorded beside the d in the order it is written (the d is not
                 // parsed back: its numbers are formatted and carry no w)
                 const ncS = _NC ? [] : null; let ncAt = sp0A; const ncTo = (k, pts) => { if (ncS) { ncS.push({ k, p: [ncAt, ...pts] }); ncAt = pts[pts.length - 1]; } };
@@ -78617,12 +79252,11 @@
                   const sp2A = toScreen(p2A);
                   const sp3A = toScreen(p3A);
                   if (sp1A && sp2A && sp3A) {
-                    d += ` C ${sp1A.x} ${sp1A.y}, ${sp2A.x} ${sp2A.y}, ${sp3A.x} ${sp3A.y}`; ncTo('C', [sp1A, sp2A, sp3A]);
-                    if (ringSegs) ringTo(sp1A, sp2A, sp3A);
+                    d += pcCurve(sp1A, sp2A, sp3A, ` C ${sp1A.x} ${sp1A.y}, ${sp2A.x} ${sp2A.y}, ${sp3A.x} ${sp3A.y}`); ncTo('C', [sp1A, sp2A, sp3A]);   // PERSPECTIVE CURVES (the ring's segment inside)
                     zSum += sp1A.z + sp2A.z + sp3A.z; zCount += 3;
                     if (perim) perim.push(sp1A, sp2A, sp3A);
                   } else if (sp3A) {
-                    d += ` L ${sp3A.x} ${sp3A.y}`; ncTo('L', [sp3A]);
+                    d += ` L ${sp3A.x} ${sp3A.y}`; ncTo('L', [sp3A]); pcAt = sp3A;   // PERSPECTIVE CURVES
                     if (ringSegs) ringTo(null, null, sp3A);
                     zSum += sp3A.z; zCount++;
                     if (perim) perim.push(sp3A);
@@ -78631,11 +79265,10 @@
 
                 // Edge 2: U-edge at end (p3A_last → p3B_last along rail)
                 if (suCP1_e && suCP2_e) {
-                  d += ` C ${suCP1_e.x} ${suCP1_e.y}, ${suCP2_e.x} ${suCP2_e.y}, ${sp3B_last.x} ${sp3B_last.y}`; ncTo('C', [suCP1_e, suCP2_e, sp3B_last]);
-                  if (ringSegs) ringTo(suCP1_e, suCP2_e, sp3B_last);
+                  d += pcCurve(suCP1_e, suCP2_e, sp3B_last, ` C ${suCP1_e.x} ${suCP1_e.y}, ${suCP2_e.x} ${suCP2_e.y}, ${sp3B_last.x} ${sp3B_last.y}`); ncTo('C', [suCP1_e, suCP2_e, sp3B_last]);   // PERSPECTIVE CURVES
                   if (perim) perim.push(suCP1_e, suCP2_e, sp3B_last);
                 } else {
-                  d += ` L ${sp3B_last.x} ${sp3B_last.y}`; ncTo('L', [sp3B_last]);
+                  d += ` L ${sp3B_last.x} ${sp3B_last.y}`; ncTo('L', [sp3B_last]); pcAt = sp3B_last;   // PERSPECTIVE CURVES
                   if (ringSegs) ringTo(null, null, sp3B_last);
                   if (perim) perim.push(sp3B_last);
                 }
@@ -78651,12 +79284,11 @@
                   const sp1B = toScreen(p1B);
                   const sp0B_seg = toScreen(p0B_seg);
                   if (sp2B && sp1B && sp0B_seg) {
-                    d += ` C ${sp2B.x} ${sp2B.y}, ${sp1B.x} ${sp1B.y}, ${sp0B_seg.x} ${sp0B_seg.y}`; ncTo('C', [sp2B, sp1B, sp0B_seg]);
-                    if (ringSegs) ringTo(sp2B, sp1B, sp0B_seg);
+                    d += pcCurve(sp2B, sp1B, sp0B_seg, ` C ${sp2B.x} ${sp2B.y}, ${sp1B.x} ${sp1B.y}, ${sp0B_seg.x} ${sp0B_seg.y}`); ncTo('C', [sp2B, sp1B, sp0B_seg]);   // PERSPECTIVE CURVES
                     zSum += sp2B.z + sp1B.z + sp0B_seg.z; zCount += 3;
                     if (perim) perim.push(sp2B, sp1B, sp0B_seg);
                   } else if (sp0B_seg) {
-                    d += ` L ${sp0B_seg.x} ${sp0B_seg.y}`; ncTo('L', [sp0B_seg]);
+                    d += ` L ${sp0B_seg.x} ${sp0B_seg.y}`; ncTo('L', [sp0B_seg]); pcAt = sp0B_seg;   // PERSPECTIVE CURVES
                     if (ringSegs) ringTo(null, null, sp0B_seg);
                     zSum += sp0B_seg.z; zCount++;
                     if (perim) perim.push(sp0B_seg);
@@ -78665,8 +79297,7 @@
 
                 // Edge 4: U-edge at start reversed (p0B → p0A along rail)
                 if (suCP2_s && suCP1_s) {
-                  d += ` C ${suCP2_s.x} ${suCP2_s.y}, ${suCP1_s.x} ${suCP1_s.y}, ${sp0A.x} ${sp0A.y}`; ncTo('C', [suCP2_s, suCP1_s, sp0A]);
-                  if (ringSegs) ringTo(suCP2_s, suCP1_s, sp0A);
+                  d += pcCurve(suCP2_s, suCP1_s, sp0A, ` C ${suCP2_s.x} ${suCP2_s.y}, ${suCP1_s.x} ${suCP1_s.y}, ${sp0A.x} ${sp0A.y}`); ncTo('C', [suCP2_s, suCP1_s, sp0A]);   // PERSPECTIVE CURVES
                   if (perim) perim.push(suCP2_s, suCP1_s);
                 } else {
                   d += ` L ${sp0A.x} ${sp0A.y}`; ncTo('L', [sp0A]);
@@ -79044,15 +79675,40 @@
             const foundSeg = ArcLen.segAtFirst(profileTab, targetDist);
             profilePoints.push(ArcLen.bez(foundSeg.segment, ArcLen.tAt(foundSeg, targetDist - foundSeg.startDist)));
           }
+          // THE PROFILE'S OWN ROWS, C0 (v20261212f, PLAN-loft-rows-and-turn-cut-261212 section 8.8 item 6; the owner: "after release3 go C0").
+          // The Mesh samples the profile at Divisions V even lengths; a row edge that spans a segment joint was a STRAIGHT CHORD (the sweep of the
+          // check scene 6 units off at 8, 16 and 32 divisions - the corner of its D profile 0.08 from a sample). Now (Path.SURF_ROW_PROFILE):
+          //   - a CORNER joint (Path.jointIsCorner) strictly between two samples is a station of its own - a grid column at the joint's exact
+          //     point, so the surface along the corner is an edge of two faces and no strip of it is in no face (the loft's v20261212d line, the
+          //     owner: "ok, keep the line along each corner"); every per-column reader (the U edges, the horizon rows' normals, Draw Points, the
+          //     palette by row, Bake, the shade, Curved Surface off's straight quads) takes it as any other column;
+          //   - a row edge whose interval holds a smooth joint, or starts ON a joint (the old lookup read such a station as t = 1 of the segment
+          //     before, so the interval after it was a chord on a curve), is the profile's own pieces (profileCurves[j] a list) - unless every
+          //     piece is straight, where the chord IS the profile and is kept byte for byte.
+          // nV = the number of row intervals (divsV + the corner columns); with no corner strictly inside an interval it is divsV and the grid
+          // is the build before's.
+          const stDist = []; for (let j = 0; j <= divsV; j++) stDist.push((j / divsV) * profileTotalLen);
+          if (Path.SURF_ROW_PROFILE && Path.SURF_ROW_CORNERS && profileSegParams.length > 1) {
+            const spCl = !!subpathClosed[subpathGroups.indexOf(profileSegs)], epsD = profileTotalLen * 1e-6, add = [];
+            for (let k = 1; k < profileSegParams.length; k++) {
+              const d = profileSegParams[k].startDist; if (d <= epsD || d >= profileTotalLen - epsD) continue;
+              if (stDist.some(x => Math.abs(x - d) <= epsD)) continue;   // on a sample: a column already
+              if (Path.jointIsCorner(profileSegParams, k, spCl, null)) add.push({ d, p: profileSegParams[k].segment.p0 });
+            }
+            if (add.length) {
+              const st = stDist.map((d, j) => ({ d, p: profilePoints[j] })).concat(add).sort((x, y) => x.d - y.d);
+              stDist.length = 0; profilePoints.length = 0; for (const q of st) { stDist.push(q.d); profilePoints.push(q.p); }
+            }
+          }
+          const nV = profilePoints.length - 1;
 
           // --- 3b. Subdivide profile Bezier segments at V boundaries (for curved mode) ---
           let profileCurves = null;
           if (isCurved) {
             profileCurves = [];
-            const vDists = [];
-            for (let j = 0; j <= divsV; j++) vDists.push((j / divsV) * profileTotalLen);
+            const vDists = stDist;   // (v20261212f) the stations: the samples, and a corner column where one falls between two
 
-            for (let j = 0; j < divsV; j++) {
+            for (let j = 0; j < nV; j++) {
               const dStart = vDists[j];
               const dEnd = vDists[j + 1];
 
@@ -79088,6 +79744,25 @@
                 const cp2 = vectorAdd(pStart, vectorScale(vectorSubtract(pEnd, pStart), 2 / 3));
                 profileCurves.push({ p0: pStart, p1: cp1, p2: cp2, p3: pEnd });
               }
+              // (v20261212f, C0) the interval as the profile's own pieces when it spans a joint (or starts ON one) and a piece is curved
+              if (Path.SURF_ROW_PROFILE) {
+                let A = start; if (A.t >= 1 - 1e-12 && A.segIdx < profileSegParams.length - 1) A = { seg: profileSegParams[A.segIdx + 1].segment, t: 0, segIdx: A.segIdx + 1 };
+                if (A.segIdx !== start.segIdx || A.segIdx !== end.segIdx) {
+                  const straight = (g) => { const ux = g.p3[0] - g.p0[0], uy = g.p3[1] - g.p0[1], uz = (g.p3[2] || 0) - (g.p0[2] || 0), L2 = ux * ux + uy * uy + uz * uz; if (L2 < 1e-24) return true;
+                    for (const q of [g.p1, g.p2]) { const vx = q[0] - g.p0[0], vy = q[1] - g.p0[1], vz = (q[2] || 0) - (g.p0[2] || 0), cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx; if (cx * cx + cy * cy + cz * cz > 1e-18 * L2 * L2) return false; } return true; };
+                  const pcs = [];
+                  for (let k = A.segIdx; k <= end.segIdx; k++) {
+                    const rec = profileSegParams[k], g = rec.segment, ta = k === A.segIdx ? A.t : 0, tb = k === end.segIdx ? end.t : 1;
+                    if (tb - ta < 1e-12 || rec.length <= 1e-12) continue;
+                    let c = { p0: g.p0, p1: g.p1, p2: g.p2, p3: g.p3, _s: straight(g) };
+                    if (ta > 0.0001) { c = Object.assign(this.splitCubicBezierObj(c.p0, c.p1, c.p2, c.p3, ta).right, { _s: c._s }); }
+                    const rt = ta > 0.0001 ? (tb - ta) / (1 - ta) : tb;
+                    if (rt < 0.9999) c = Object.assign(this.splitCubicBezierObj(c.p0, c.p1, c.p2, c.p3, Math.max(0, Math.min(1, rt))).left, { _s: c._s });
+                    pcs.push(c);
+                  }
+                  if (pcs.length && pcs.some(c => !c._s)) { pcs[0].p0 = profilePoints[j]; pcs[pcs.length - 1].p3 = profilePoints[j + 1]; profileCurves[profileCurves.length - 1] = pcs; }
+                }
+              }
             }
           }
 
@@ -79101,7 +79776,7 @@
               const u = i / divsU;
               const frame = SurfaceMapper.getFrameAtU(railPath._frameData, u);
               const row = [];
-              for (let j = 0; j <= divsV; j++) {
+              for (let j = 0; j <= nV; j++) {
                 const pp = profilePoints[j];
                 row.push(sweepPoint(frame, pp));
               }
@@ -79110,23 +79785,20 @@
           }
 
           // Build swept Bezier control points per row (V-edges, curved mode)
+          // (v20261212f, C0) a row edge is a LIST of cubics - the profile's own pieces (profileCurves[j] a list) or the one cubic of before
+          const _rowCurvesOf = (frame, row) => { const rc = [];
+            for (let j = 0; j < nV; j++) { const pc = profileCurves[j];
+              if (!Array.isArray(pc)) { rc.push([{ p0: row[j], p1: sweepPoint(frame, pc.p1), p2: sweepPoint(frame, pc.p2), p3: row[j + 1] }]); continue; }
+              const L = []; let prev = row[j]; for (let c = 0; c < pc.length; c++) { const p3 = c === pc.length - 1 ? row[j + 1] : sweepPoint(frame, pc[c].p3); L.push({ p0: prev, p1: sweepPoint(frame, pc[c].p1), p2: sweepPoint(frame, pc[c].p2), p3 }); prev = p3; }
+              rc.push(L); }
+            return rc; };
           let gridCurves = null;
           if (isCurved && profileCurves) {
             gridCurves = [];
             for (let i = 0; i <= divsU; i++) {
               const u = i / divsU;
               const frame = SurfaceMapper.getFrameAtU(railPath._frameData, u);
-              const rowCurves = [];
-              for (let j = 0; j < divsV; j++) {
-                const pc = profileCurves[j];
-                rowCurves.push({
-                  p0: grid[i][j],
-                  p1: sweepPoint(frame, pc.p1),
-                  p2: sweepPoint(frame, pc.p2),
-                  p3: grid[i][j + 1]
-                });
-              }
-              gridCurves.push(rowCurves);
+              gridCurves.push(_rowCurvesOf(frame, grid[i]));
             }
           }
 
@@ -79141,7 +79813,7 @@
               const frameMid2 = SurfaceMapper.getFrameAtU(railPath._frameData, uMid2);
 
               const row = [];
-              for (let j = 0; j <= divsV; j++) {
+              for (let j = 0; j <= nV; j++) {
                 const pp = profilePoints[j];
                 const p0 = grid[i][j];
                 const p3 = grid[i + 1][j];
@@ -79282,7 +79954,7 @@
               const { afterRow, u } = crossingUs[c];
               const frame = SurfaceMapper.getFrameAtU(railPath._frameData, u);
               const newRow = [];
-              for (let j = 0; j <= divsV; j++) {
+              for (let j = 0; j <= nV; j++) {
                 newRow.push(sweepPoint(frame, profilePoints[j]));
               }
               grid.splice(afterRow + 1, 0, newRow);
@@ -79291,17 +79963,7 @@
               rowUValues.splice(afterRow + 1, 0, u);
 
               if (isCurved && gridCurves && profileCurves) {
-                const newCurveRow = [];
-                for (let j = 0; j < divsV; j++) {
-                  const pc = profileCurves[j];
-                  newCurveRow.push({
-                    p0: newRow[j],
-                    p1: sweepPoint(frame, pc.p1),
-                    p2: sweepPoint(frame, pc.p2),
-                    p3: newRow[j + 1]
-                  });
-                }
-                gridCurves.splice(afterRow + 1, 0, newCurveRow);
+                gridCurves.splice(afterRow + 1, 0, _rowCurvesOf(frame, newRow));
               }
             }
 
@@ -79322,7 +79984,7 @@
                 const frameMid2 = SurfaceMapper.getFrameAtU(railPath._frameData, uMid2);
 
                 const row = [];
-                for (let j = 0; j <= divsV; j++) {
+                for (let j = 0; j <= nV; j++) {
                   const pp = profilePoints[j];
                   const p0 = grid[i][j];
                   const p3 = grid[i + 1][j];
@@ -79344,7 +80006,7 @@
 
           // --- 4. Create Quad Patches ---
           for (let i = 0; i < gridRows - 1; i++) {
-            for (let j = 0; j < divsV; j++) {
+            for (let j = 0; j < nV; j++) {
               let d, avgZ;
               // BAKE COLLECT (v20260907f): the cell's WORLD corners (+ its curved
               // profile edges when Curved Surface is on) and the colour it paints.
@@ -79357,39 +80019,38 @@
               let ixCorners = null; // Render Intersections: quad corners (screen + NDC z)
 
               if (isCurved && gridCurves && gridUCurves) {
+                // (v20261212f, C0) the two V edges are LISTS of cubics; one cubic each writes the string of before, byte for byte
                 const botV = gridCurves[i][j];
                 const topV = gridCurves[i + 1][j];
                 const leftU = gridUCurves[i][j];
                 const rightU = gridUCurves[i][j + 1];
 
-                const s00 = toScreen(botV.p0);
-                const sv1 = toScreen(botV.p1);
-                const sv2 = toScreen(botV.p2);
-                const s01 = toScreen(botV.p3);
-                const s10 = toScreen(topV.p0);
-                const sv3 = toScreen(topV.p1);
-                const sv4 = toScreen(topV.p2);
-                const s11 = toScreen(topV.p3);
+                const botS = botV.map(q => [toScreen(q.p0), toScreen(q.p1), toScreen(q.p2), toScreen(q.p3)]);
+                const topS = topV.map(q => [toScreen(q.p0), toScreen(q.p1), toScreen(q.p2), toScreen(q.p3)]);
+                const s00 = botS[0][0];
+                const s01 = botS[botS.length - 1][3];
+                const s10 = topS[0][0];
+                const s11 = topS[topS.length - 1][3];
                 const su_l1 = toScreen(leftU.p1);
                 const su_l2 = toScreen(leftU.p2);
                 const su_r1 = toScreen(rightU.p1);
                 const su_r2 = toScreen(rightU.p2);
 
-                if (!s00 || !s01 || !s10 || !s11 ||
-                  !sv1 || !sv2 || !sv3 || !sv4 ||
+                if (botS.some(c => !c[0] || !c[1] || !c[2] || !c[3]) || topS.some(c => !c[0] || !c[1] || !c[2] || !c[3]) ||
                   !su_l1 || !su_l2 || !su_r1 || !su_r2) continue;
 
                 avgZ = (s00.z + s01.z + s10.z + s11.z) / 4;
                 ixCorners = [s00, s01, s11, s10]; // perimeter order of d below
 
-                d = `M ${s00.x} ${s00.y} ` +
-                  `C ${sv1.x} ${sv1.y}, ${sv2.x} ${sv2.y}, ${s01.x} ${s01.y} ` +
-                  `C ${su_r1.x} ${su_r1.y}, ${su_r2.x} ${su_r2.y}, ${s11.x} ${s11.y} ` +
-                  `C ${sv4.x} ${sv4.y}, ${sv3.x} ${sv3.y}, ${s10.x} ${s10.y} ` +
-                  `C ${su_l2.x} ${su_l2.y}, ${su_l1.x} ${su_l1.y}, ${s00.x} ${s00.y} Z`;
+                const _edges = [...botS, [s01, su_r1, su_r2, s11], ...topS.slice().reverse().map(c => [c[3], c[2], c[1], c[0]]), [s10, su_l2, su_l1, s00]];
+                d = `M ${s00.x} ${s00.y} ` + _edges.map(c => `C ${c[1].x} ${c[1].y}, ${c[2].x} ${c[2].y}, ${c[3].x} ${c[3].y} `).join('') + 'Z';
+                if (_PC) {   // PERSPECTIVE CURVES (v20261212b): the quad's four edges drawn true - each edge one solve, shared with the quad beside it
+                  const _pcE = _edges, _pcQ = _pcE.map(c => PerspCurve.seg(c[0], c[1], c[2], c[3]));   // PERSPECTIVE CURVES (v20261212f: a row edge may be several cubics, each its own solve)
+                  if (_pcQ.some(Boolean)) d = `M ${s00.x} ${s00.y}` + _pcE.map((c, k) => _pcQ[k] ? PerspCurve.txt(_pcQ[k]) : ` C ${c[1].x} ${c[1].y}, ${c[2].x} ${c[2].y}, ${c[3].x} ${c[3].y}`).join('') + ' Z';   // PERSPECTIVE CURVES
+                }
                 // NEAR CLIP (v20261123j, N5a): a point behind the eye - the quad is cut (the w test first: no array for a quad in front)
-                if (_NC && (s00.w <= _NCE || s01.w <= _NCE || s10.w <= _NCE || s11.w <= _NCE || sv1.w <= _NCE || sv2.w <= _NCE || sv3.w <= _NCE || sv4.w <= _NCE || su_l1.w <= _NCE || su_l2.w <= _NCE || su_r1.w <= _NCE || su_r2.w <= _NCE)) {
-                  const nc = NearClip.face([{ k: 'C', p: [s00, sv1, sv2, s01] }, { k: 'C', p: [s01, su_r1, su_r2, s11] }, { k: 'C', p: [s11, sv4, sv3, s10] }, { k: 'C', p: [s10, su_l2, su_l1, s00] }], !!(surfPal || (fillColor && fillColor !== 'none')));
+                if (_NC && _edges.some(c => c[0].w <= _NCE || c[1].w <= _NCE || c[2].w <= _NCE || c[3].w <= _NCE)) {
+                  const nc = NearClip.face(_edges.map(c => ({ k: 'C', p: c })), !!(surfPal || (fillColor && fillColor !== 'none')));
                   if (nc) { if (nc.empty) continue; d = nc.d; avgZ = nc.z; ixCorners = null; }
                 }
               } else {
@@ -79484,7 +80145,7 @@
             const ptShape = ss.pointShape || 'circle';
 
             for (let i = 0; i < gridRows; i++) {
-              for (let j = 0; j <= divsV; j++) {
+              for (let j = 0; j <= nV; j++) {
                 let sx, sy, zVal;
                 if (cachedScreenGrid && cachedScreenGrid[i] && cachedScreenGrid[i][j]) {
                   const sp = cachedScreenGrid[i][j];
@@ -79584,7 +80245,8 @@
                 const s3 = toScreen(sweepPoint(frame, pc.p3));
                 if (!s0 || !s1 || !s2 || !s3) { started = false; continue; }
                 if (!started) { d += `M ${s0.x} ${s0.y}`; samples.push(s0); started = true; }
-                d += ` C ${s1.x} ${s1.y}, ${s2.x} ${s2.y}, ${s3.x} ${s3.y}`; if (ncSg) ncSg.push({ k: 'C', p: [s0, s1, s2, s3] });
+                const _pcP = _PC ? PerspCurve.seg(s0, s1, s2, s3) : null;   // PERSPECTIVE CURVES (v20261212b)
+                d += _pcP ? PerspCurve.txt(_pcP) : ` C ${s1.x} ${s1.y}, ${s2.x} ${s2.y}, ${s3.x} ${s3.y}`; if (ncSg) ncSg.push({ k: 'C', p: [s0, s1, s2, s3] });   // PERSPECTIVE CURVES
                 // on-curve midpoint of this piece (de Casteljau at t=0.5)
                 samples.push({
                   x: (s0.x + 3 * s1.x + 3 * s2.x + s3.x) / 8,
@@ -80346,7 +81008,7 @@
                 z: (s0.z + 3 * s1.z + 3 * s2.z + s3.z) / 8
               };
               silh.strokes.push({
-                d: `M ${s0.x} ${s0.y} C ${s1.x} ${s1.y}, ${s2.x} ${s2.y}, ${s3.x} ${s3.y}`,
+                d: `M ${s0.x} ${s0.y}` + ((_PC && PerspCurve.seg(s0, s1, s2, s3)) ? PerspCurve.txt(PerspCurve.seg(s0, s1, s2, s3)) : ` C ${s1.x} ${s1.y}, ${s2.x} ${s2.y}, ${s3.x} ${s3.y}`),   // PERSPECTIVE CURVES (v20261212b; the second ask is the cache's)
                 samples: [s0, mid, s3],
                 owners: new Set(ownerRecs),
                 sp: spIdx, ivs: [ivIdx], nInt, kind: kindTag, pRefU: pRefEdge
@@ -81530,7 +82192,7 @@
               }
               if (window._SILH_DEBUG && window._mssOutlineLog) window._mssOutlineLog.push({ key: piece.key, ok: true, nEdges: edges.length, nLoops: loops.length, loopSizes: loops.map(l => l.length).slice(0, 20) });
               // materialize fill + selective stroke
-              const cmdStr = (c) => c.line ? ` L ${c.p3.x} ${c.p3.y}` : ` C ${c.p1.x} ${c.p1.y}, ${c.p2.x} ${c.p2.y}, ${c.p3.x} ${c.p3.y}`;
+              const cmdStr = (c) => c.line ? ` L ${c.p3.x} ${c.p3.y}` : ((_PC && PerspCurve.seg(c.p0, c.p1, c.p2, c.p3)) ? PerspCurve.txt(PerspCurve.seg(c.p0, c.p1, c.p2, c.p3)) : ` C ${c.p1.x} ${c.p1.y}, ${c.p2.x} ${c.p2.y}, ${c.p3.x} ${c.p3.y}`);   // PERSPECTIVE CURVES (v20261212b)
               let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
               for (const e of edges) for (const c of e.cmds) for (const q of [c.p0, c.p3]) {
                 if (q.x < bx0) bx0 = q.x; if (q.x > bx1) bx1 = q.x;
@@ -81548,7 +82210,9 @@
                 const segs = rings ? [] : null;
                 for (const ei of loop) for (const c of edges[ei].cmds) {
                   ringD += cmdStr(c);
-                  if (segs) { const q = [c.p3.x, c.p3.y]; segs.push(c.line ? [cur, null, null, q] : [cur, [c.p1.x, c.p1.y], [c.p2.x, c.p2.y], q]); cur = q; }
+                  const _pcP = (segs && !c.line && _PC) ? PerspCurve.seg(c.p0, c.p1, c.p2, c.p3) : null;   // PERSPECTIVE CURVES (v20261212b): the ring's segments follow its d
+                  if (_pcP) for (const p of _pcP) { const q = [p[4], p[5]]; segs.push([cur, [p[0], p[1]], [p[2], p[3]], q]); cur = q; }   // PERSPECTIVE CURVES
+                  else if (segs) { const q = [c.p3.x, c.p3.y]; segs.push(c.line ? [cur, null, null, q] : [cur, [c.p1.x, c.p1.y], [c.p2.x, c.p2.y], q]); cur = q; }
                 }
                 ringD += ' Z';
                 fillD += ringD + ' ';
@@ -81577,7 +82241,7 @@
               const nc = NearClip.face(_ncSegsOf(cmds), false);
               if (nc) return nc.empty ? '' : nc.d.trim();
               let d = `M ${cmds[0].p0.x} ${cmds[0].p0.y}`;
-              for (const c of cmds) d += c.line ? ` L ${c.p3.x} ${c.p3.y}` : ` C ${c.p1.x} ${c.p1.y}, ${c.p2.x} ${c.p2.y}, ${c.p3.x} ${c.p3.y}`;
+              for (const c of cmds) d += c.line ? ` L ${c.p3.x} ${c.p3.y}` : ((_PC && PerspCurve.seg(c.p0, c.p1, c.p2, c.p3)) ? PerspCurve.txt(PerspCurve.seg(c.p0, c.p1, c.p2, c.p3)) : ` C ${c.p1.x} ${c.p1.y}, ${c.p2.x} ${c.p2.y}, ${c.p3.x} ${c.p3.y}`);   // PERSPECTIVE CURVES (v20261212b)
               return d;
             };
             // Degenerate-STROKE guard, relative to the object's screen size
@@ -81972,7 +82636,8 @@
                   subD += `M ${sp0.x} ${sp0.y}`;
                 }
                 if (sp1 && sp2) {
-                  subD += ` C ${sp1.x} ${sp1.y}, ${sp2.x} ${sp2.y}, ${sp3.x} ${sp3.y}`; if (ncC) ncC.push({ k: 'C', p: [sp0, sp1, sp2, sp3] });
+                  const _pcP = _PC ? PerspCurve.seg(sp0, sp1, sp2, sp3) : null;   // PERSPECTIVE CURVES (v20261212b)
+                  subD += _pcP ? PerspCurve.txt(_pcP) : ` C ${sp1.x} ${sp1.y}, ${sp2.x} ${sp2.y}, ${sp3.x} ${sp3.y}`; if (ncC) ncC.push({ k: 'C', p: [sp0, sp1, sp2, sp3] });   // PERSPECTIVE CURVES
                 } else {
                   subD += ` L ${sp3.x} ${sp3.y}`; if (ncC) ncC.push({ k: 'L', p: [sp0, sp3] });
                 }
@@ -82126,9 +82791,19 @@
 
         // --- 1. Resample profiles — multi-subpath aware ---
         // Returns array of { points: [[x,y,z],...], closed: bool } per subpath
+        // THE ROWS' CACHE (v20261212d, PLAN-loft-rows-and-turn-cut-261212 Part A): the result is kept per path under a key of everything it
+        // reads (the segments' points, the world matrix, the count, the closures), so a frame that changes no profile reuses the samples and
+        // each subpath's arc-length table and station places (geo: the profile's own curve between two samples is read from them). The arrays
+        // are the same values a fresh pass computes; nothing downstream writes into them.
+        const _lrCache = Path._loftResampleCache || (Path._loftResampleCache = new WeakMap());
         const resamplePathMulti = (path, count) => {
           const segs = path.getBezierSegments();
           if (!segs || segs.length === 0) return null;
+          const _wmK = path.getWorldMatrix(), _spK = path.subPathData || [{ closed: path.loop }];
+          let _key = count + '|' + (isClosed ? 1 : 0) + '|' + _wmK.map(r => r.join(',')).join(';') + '|' + _spK.map(sp => sp.closed ? 1 : 0).join('') + '|';
+          for (const g of segs) _key += g.command + (g.type || '') + (g.p0 || g.pStart) + ':' + g.p1 + ':' + g.p2 + ':' + (g.p3 || g.pEnd) + ';';
+          const _hit = _lrCache.get(path);
+          if (_hit && _hit.key === _key) return _hit.result;
 
           // Split segments into subpath groups
           const groups = [];
@@ -82156,18 +82831,25 @@
             const totalLen = tab.totalLength;
             if (totalLen < 1e-9) continue;
 
-            const points = [];
+            const points = [], locs = [], dists = [];
             for (let i = 0; i < count; i++) {
               const u = i / (spClosed ? count : count - 1);
               const targetDist = u * totalLen;
               const rec = ArcLen.segAt(tab, targetDist, u);
-              const localPt = SurfaceMapper.evaluateCurvePoint(rec.segment, ArcLen.tAt(rec, targetDist - rec.startDist));
+              const _t = ArcLen.tAt(rec, targetDist - rec.startDist);
+              const localPt = SurfaceMapper.evaluateCurvePoint(rec.segment, _t);
               const wp = transformVertex(localPt, worldMatrix);
               points.push([wp[0], wp[1], wp[2]]);
+              locs.push({ k: tab.segmentParams.indexOf(rec), t: _t }); dists.push(targetDist);   // (v20261212d) the station's place on the curve
             }
-            result.push({ points, closed: spClosed });
+            if (spClosed) { locs.push({ k: tab.segmentParams.length - 1, t: 1 }); dists.push(totalLen); }   // the closed ring's end = station 0 again
+            for (const q of locs) if (q.t >= 1 && q.k < tab.segmentParams.length - 1) { q.k++; q.t = 0; }   // a station on a joint is the next segment's start
+            result.push({ points, closed: spClosed, geo: { tab, locs, dists, wm: worldMatrix } });
           }
-          return result.length > 0 ? result : null;
+          const _res = result.length > 0 ? result : null;
+          _lrCache.set(path, { key: _key, result: _res });
+          if (_res) _res.key = _key;
+          return _res;
         };
 
         const sourceSubpaths = resamplePathMulti(this, divsV);
@@ -82193,9 +82875,11 @@
             }
             if (dist < bestDist) { bestDist = dist; bestOffset = offset; }
           }
+          _alignOff = bestOffset;   // (v20261212d) the start offset is kept: the aligned profile's piece j is its own piece (j + offset) % n
           if (bestOffset === 0) return candidate;
           return [...candidate.slice(bestOffset), ...candidate.slice(0, bestOffset)];
         };
+        let _alignOff = 0;
 
         // Build per-subpath profile chains
         // Each profileChains[si] = [{ points, t }, ...] for subpath si
@@ -82203,14 +82887,19 @@
         for (let si = 0; si < numSubpaths; si++) {
           const spClosed = sourceSubpaths[si].closed;
           const srcPts = sourceSubpaths[si].points;
+          _alignOff = 0;
           const tgtPts = autoAlignProfile(srcPts, targetSubpaths[si].points, spClosed);
+          const tgtOff = _alignOff;
 
-          const chain = [{ points: srcPts, t: 0.0 }];
+          // (v20261212d) each entry carries its subpath's geo (the curve's table and station places), its start offset and its path's cache key
+          const chain = [{ points: srcPts, t: 0.0, geo: sourceSubpaths[si].geo, off: 0, key: sourceSubpaths.key }];
 
           for (const mp of validMiddles) {
             const midSubs = resamplePathMulti(mp, divsV);
             if (!midSubs || si >= midSubs.length) continue;
+            _alignOff = 0;
             const aligned = autoAlignProfile(srcPts, midSubs[si].points, spClosed);
+            const midOff = _alignOff;
             const posM = _worldOriginOf(mp);   // v20261012l
             const am = vectorSubtract(posM, posA);
             let t = 0.5;
@@ -82218,10 +82907,10 @@
               t = (am[0] * direction[0] + am[1] * direction[1] + am[2] * direction[2]) / abDot;
             }
             t = Math.max(0.01, Math.min(0.99, t));
-            chain.push({ points: aligned, t });
+            chain.push({ points: aligned, t, geo: midSubs[si].geo, off: midOff, key: midSubs.key });
           }
 
-          chain.push({ points: tgtPts, t: 1.0 });
+          chain.push({ points: tgtPts, t: 1.0, geo: targetSubpaths[si].geo, off: tgtOff, key: targetSubpaths.key });
 
           // Sort middles by t
           if (chain.length > 3 && (ls.autoSortMiddles !== false)) {
@@ -82245,62 +82934,16 @@
         const useSmoothMiddles = ls.smoothMiddles && profileChains[0].length >= 3;
 
         // Blend point j of subpath si at parameter s
-        const blendAtS = (s, si, j) => {
-          const chain = profileChains[si];
-          let segIdx = 0;
-          for (let k = 1; k < chain.length; k++) {
-            if (s <= chain[k].t) { segIdx = k - 1; break; }
-            segIdx = k - 1;
-          }
-          const pFrom = chain[segIdx];
-          const pTo = chain[segIdx + 1];
-          const span = pTo.t - pFrom.t;
-          const localT = span > 1e-9 ? (s - pFrom.t) / span : 0;
-
-          let blended;
-          if (useSmoothMiddles) {
-            const p1 = pFrom.points[j];
-            const p2 = pTo.points[j];
-            const p0 = segIdx > 0 ? chain[segIdx - 1].points[j]
-              : [2 * p1[0] - p2[0], 2 * p1[1] - p2[1], 2 * p1[2] - p2[2]];
-            const p3 = segIdx + 2 < chain.length ? chain[segIdx + 2].points[j]
-              : [2 * p2[0] - p1[0], 2 * p2[1] - p1[1], 2 * p2[2] - p1[2]];
-            const t0 = segIdx > 0 ? chain[segIdx - 1].t : (pFrom.t - span);
-            const t1 = pFrom.t;
-            const t2 = pTo.t;
-            const t3 = segIdx + 2 < chain.length ? chain[segIdx + 2].t : (t2 + span);
-            const dt1 = t2 - t1 || 1e-9;
-            const dt0 = t1 - t0 || 1e-9;
-            const dt2 = t3 - t2 || 1e-9;
-            blended = [0, 0, 0];
-            for (let c = 0; c < 3; c++) {
-              const m1 = 0.5 * ((p2[c] - p1[c]) / dt1 + (p1[c] - p0[c]) / dt0) * dt1;
-              const m2 = 0.5 * ((p3[c] - p2[c]) / dt2 + (p2[c] - p1[c]) / dt1) * dt1;
-              const t_2 = localT * localT;
-              const t_3 = t_2 * localT;
-              blended[c] = (2 * t_3 - 3 * t_2 + 1) * p1[c] + (t_3 - 2 * t_2 + localT) * m1
-                + (-2 * t_3 + 3 * t_2) * p2[c] + (t_3 - t_2) * m2;
-            }
-          } else {
-            const t = ls.interpolation === 'smooth' ? smoothstep(localT) : localT;
-            const a = pFrom.points[j];
-            const b = pTo.points[j];
-            blended = [
-              a[0] + (b[0] - a[0]) * t,
-              a[1] + (b[1] - a[1]) * t,
-              a[2] + (b[2] - a[2]) * t
-            ];
-          }
-
-          if (depth !== 1.0) {
-            const depthOffset = s * (depth - 1.0);
-            blended[0] += direction[0] * depthOffset;
-            blended[1] += direction[1] * depthOffset;
-            blended[2] += direction[2] * depthOffset;
-          }
-
-          return blended;
-        };
+        // ONE BLEND (v20261212d): blendWith reads a profile's point through get(entry) - the sample points (blendAtS, the same operations as
+        // before, so every sample is bit for bit) or a control point of a profile's own piece (_loftRowPieces). The weights are the chain's:
+        // a lerp (Linear, Smooth), a Hermite whose basis sums to 1 (Smooth Middles), then the Depth shift - affine, so control points blend
+        // into the control points of the blended curve.
+        // (v20261212h, X2) THE BLEND IS BooleanEngine.loftBlend - the same operations in the same order as the body that stood here (every
+        // sample bit for bit), read by the Exact loft's solid too: the two draw one surface by construction.
+        const _lbMode = useSmoothMiddles ? 'middles' : (ls.interpolation === 'smooth' ? 'smooth' : 'linear');
+        const _lbTs = profileChains.map(ch => ch.map(e => e.t));
+        const blendWith = (s, si, get) => { const chain = profileChains[si]; return BooleanEngine.loftBlend(_lbTs[si], _lbMode, depth, direction, s, (k) => get(chain[k])); };
+        const blendAtS = (s, si, j) => blendWith(s, si, e => e.points[j]);
 
         // --- 4. Build cross-sections (per-subpath) ---
         // crossSectionsAll[si][i] = array of divsV points for subpath si at section i
@@ -82328,6 +82971,7 @@
           if (!t2) return null;
           return { x: (t2[0] * FRAME_SIZE) / 2, y: (-t2[1] * FRAME_SIZE) / 2, z: t2[2], w: t2[3] };
         };
+        const _PC = PerspCurve.on(mvp);   // PERSPECTIVE CURVES (v20261212b, release 2): the loft's Layer curves and Mesh quads drawn true (its Curved Surface caps too since v20261212c)
 
         // Colors
         const _effLoft = getEffectiveStyle(this);
@@ -82343,8 +82987,130 @@
         const strokeWidth = getEffectiveStrokeWidth(_effLoft['stroke-width'] || (2 / FRAME_SIZE).toString());
         const renderMode = ls.renderMode || 'mesh';
 
+        // THE ROWS TRUE TO THEIR PROFILES (v20261212d, PLAN-loft-rows-and-turn-cut-261212 Part A; the owner: "the lofted curve seems very
+        // different from the profile"). With Curved Surface on, the row between two neighbouring samples is the profile's OWN curve between those
+        // two stations - one cubic, or several where a segment joint (a corner) falls inside the interval - and an interior row is the blend of
+        // the chain profiles' pieces, control point by control point (blendWith). The pieces of the profiles of one piece are cut at the UNION
+        // of their joints (by length share inside the piece), so they blend one to one; inside a cubic the blend pairs equal curve parameters.
+        // The samples, their pairing, Auto Align (its offset now carried), the middles and the U edges do not move: a piece's ends ARE the row's
+        // points (identity - the cap's q.p3 !== section[0] test reads it). The per-profile pieces are kept between frames (this._loftRowCache,
+        // keyed by the profiles' cached geo objects and offsets): a frame only blends. Curved Surface off keeps its straight chords; the
+        // switch Path.LOFT_ROW_PROFILE = false is the Catmull-Rom rows below (v20261212c, a probe's control).
+        const _rowTrue = !!ls.curvedSurface && Path.LOFT_ROW_PROFILE && renderMode !== 'stacks';
+        // THE CORNERS WITH CURVED SURFACE OFF (v20261212g; the owner, 2026-12-12: the loft keeps its corners as the box does since v20261212f). The
+        // same pieces are cut (one computation, one cache): with Curved Surface off only their CORNER joints are read - a column of the Mesh there
+        // (straight rows to it, a straight U edge along it), a point of the cap's ring, a Draw Points node. A smooth joint is no column. A loft with
+        // no corner between two samples draws as before, byte for byte; switch Path.LOFT_FLAT_CORNERS = false is v20261212f (a probe's control).
+        const _flatCrn = !ls.curvedSurface && Path.LOFT_FLAT_CORNERS && renderMode !== 'stacks' && renderMode !== 'layer';
+        let _rowSets = null;   // [si] -> [entry] -> [j] -> [[P0, P1, P2, P3] world, ...]
+        let _rowCorners = null;   // [si] -> [j] -> [bool a joint between cubic c and c + 1]: a corner (a U edge of its own) or a smooth split
+        const _lx = BooleanDraw.isLoftExact(ls);   // (v20261212h, X2) Exact: the pieces are its solid's input
+        if (_rowTrue || _flatCrn || _lx) {
+          const C0 = this._loftRowCache;
+          let hit = !!(C0 && C0.divsV === divsV && C0.sig.length === numSubpaths);
+          if (hit) for (let si = 0; si < numSubpaths && hit; si++) { const ch = profileChains[si], sg = C0.sig[si]; if (sg.length !== ch.length) { hit = false; break; } for (let k = 0; k < ch.length; k++) if (sg[k][0] !== ch[k].geo || sg[k][1] !== ch[k].off) { hit = false; break; } }
+          if (hit) { _rowSets = C0.sets; _rowCorners = C0.crnSets; }
+          else {
+            const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[2] || 0) + ((b[2] || 0) - (a[2] || 0)) * t];
+            const left = (P, t) => { const a = lerp3(P[0], P[1], t), b = lerp3(P[1], P[2], t), c = lerp3(P[2], P[3], t), d = lerp3(a, b, t), e = lerp3(b, c, t); return [P[0], a, d, lerp3(d, e, t)]; };
+            const right = (P, t) => { const a = lerp3(P[0], P[1], t), b = lerp3(P[1], P[2], t), c = lerp3(P[2], P[3], t), d = lerp3(a, b, t), e = lerp3(b, c, t); return [lerp3(d, e, t), e, c, P[3]]; };
+            const sub = (g, a, b, wm) => { let P = [g.p0, g.p1, g.p2, g.p3]; if (b < 1) P = left(P, b); if (a > 0) P = right(P, b > 0 ? Math.min(1, a / b) : 0); return P.map(q => { const w = transformVertex(q, wm); return [w[0], w[1], w[2]]; }); };
+            // A joint is a CORNER by the revolve's isCorner rule (drawRevolveAsSurface: unit tangents, dot <= 0.7; a zero-length segment is no
+            // side of the joint - the nearest segment with length is read), in world space. A corner gets a U edge of its own (_jointU); a
+            // smooth joint (a curve split in two, a circle's quarter points) only splits the row's cubics.
+            // the corner rule: Path.jointIsCorner (lifted v20261212f - one copy for the loft and drawSurface's Mesh)
+            const cornerAt = (P, k, closed, wm) => Path.jointIsCorner(P, k, closed, wm);
+            const crnSets = [];
+            const sets = [], sig = []; let fail = false;
+            for (let si = 0; si < numSubpaths && !fail; si++) {
+              const ch = profileChains[si], closed = sourceSubpaths[si].closed, n = divsV, vCount = closed ? n : n - 1;
+              if (ch.some(e => !e.geo || e.geo.locs.length < (closed ? n + 1 : n))) { fail = true; break; }
+              const per = ch.map(() => []), crn = [];
+              for (let j = 0; j < vCount && !fail; j++) {
+                const info = ch.map(e => {
+                  const g = e.geo, P = g.tab.segmentParams, a = closed ? (j + e.off) % n : j, b = a + 1, A = g.locs[a], B = g.locs[b], d0 = g.dists[a], span = g.dists[b] - d0;
+                  const joints = [], kEnd = B.t > 0 ? B.k : B.k - 1;
+                  for (let k = A.k + 1; k <= kEnd; k++) joints.push({ f: span > 1e-12 ? Math.min(1, Math.max(0, (P[k].startDist - d0) / span)) : 0, k, corner: cornerAt(P, k, closed, g.wm) });
+                  return { g, P, A, B, d0, span, joints };
+                });
+                const F = [];
+                for (const q of info) for (const jt of q.joints) F.push(jt.f);
+                F.sort((x, y) => x - y);
+                const U = []; for (const f of F) if (f > 1e-9 && f < 1 - 1e-9 && (!U.length || f - U[U.length - 1] > 1e-9)) U.push(f);
+                crn.push(U.map(f => info.some(q => q.joints.some(jt => jt.corner && Math.abs(jt.f - f) <= 1e-9))));   // a corner of ANY chain profile there
+                for (let k = 0; k < ch.length && !fail; k++) {
+                  const q = info[k], L = [q.A];
+                  for (const f of U) {
+                    const own = q.joints.find(jt => Math.abs(jt.f - f) <= 1e-9);
+                    if (own) { L.push({ k: own.k, t: 0 }); continue; }
+                    const d = q.d0 + f * q.span; let kk = L[L.length - 1].k;
+                    while (kk + 1 < q.P.length && q.P[kk + 1].startDist <= d) kk++;
+                    let t = ArcLen.tAt(q.P[kk], d - q.P[kk].startDist); if (t >= 1 && kk < q.P.length - 1) { kk++; t = 0; }
+                    L.push({ k: kk, t });
+                  }
+                  L.push(q.B);
+                  const cubs = [];
+                  for (let c = 0; c + 1 < L.length; c++) {
+                    const A = L[c], B = L[c + 1];
+                    let one = B.k === A.k || (B.k === A.k + 1 && B.t === 0);   // every joint inside the piece is a cut, so A .. B lies on one segment -
+                    if (!one) { one = true; for (let kk = A.k + 1; kk <= B.k; kk++) if (q.P[kk].length > 1e-9 && !(kk === B.k && B.t === 0)) one = false; }   // - or ends on zero-length ones (a closed path's closure onto its own start)
+                    if (!one) { fail = true; break; }   // never: every joint inside the piece is a cut
+                    if (!q.P[A.k] || !q.P[A.k].segment) { fail = true; break; }   // (v20261212g) a table without its segments (a probe's put-back of the old arc-length read): no pieces, the rows of before
+                    cubs.push(sub(q.P[A.k].segment, A.t, B.k === A.k ? B.t : 1, q.g.wm));
+                  }
+                  per[k].push(cubs);
+                }
+              }
+              if (!fail) { sets.push(per); sig.push(ch.map(e => [e.geo, e.off])); crnSets.push(crn); }
+            }
+            if (!fail && sets.length === numSubpaths) { _rowSets = sets; _rowCorners = crnSets; this._loftRowCache = { divsV, sig, sets, crnSets }; }
+          }
+          if (_rowSets) for (let si = 0; si < numSubpaths; si++) profileChains[si].forEach((e, k) => { e._rp = _rowSets[si][k]; });
+        }
+        // EXACT (v20261212h, X2, PLAN-loft-sweep-exact-render-261212 7.8): the loft drawn by the Boolean engine as a Boolean of one operand
+        // (BooleanDraw.exact; its solid BooleanEngine.makeLoft from these pieces and this blend). Where the engine will not take it (a surface
+        // that crosses itself, an end that is not flat, a palette, the eye inside, ...) the Mesh below, as the file says (renderMode 'mesh'
+        // + exactRender). The Bake never comes here (it bakes the Mesh); _loftCtxOnly is the solid's own read of the inputs (no drawing).
+        if (_lx && !this._bakeCollect) {
+          const _xe = getEffectiveStyle(this), _xf = (ls.useSurfaceColor && ls.surfaceColor) ? ls.surfaceColor : ((_xe.fill && _xe.fill !== 'none') ? rgbToHex(_xe.fill) : _xe.fill);   // the colour the Mesh paints (fillColor below)
+          const ctx = _rowSets ? { profileChains, rowSets: _rowSets, mode: _lbMode, depth, direction, numSubpaths, sourceSubpaths, fill: _xf } : null;
+          if (this._loftCtxOnly) { this._loftCtxOut = ctx; return; }
+          if (ctx) {
+            const cam = this._drawCam || activeCamera, _e = resolveEyeForObject(this, cam);
+            this._loftCtxLive = ctx;
+            try {
+              const _why = isIn2DMode(this) ? 'is in 2D Mode.' : (BooleanDraw.EXACT_INSIDE_CLEAN && _e.w === 1 && BooleanGroup.loftEyeInside(this, _e.E)) ? 'has the camera inside it.' : '';
+              if (BooleanDraw.exact(this, faceList, { vp: vpMatrix, camera: cam, collectIx: this._loftExactIx !== false, why: _why })) return;
+            } catch (err) { console.error('[Exact] ' + this.name + ': drawn as Mesh:', err); }
+            finally { this._loftCtxLive = null; }
+          }
+        } else if (this._loftCtxOnly) { this._loftCtxOut = null; return; }
+        // (v20261212g) Curved Surface off: [j] -> the corner points strictly between row[j] and row[j + 1] at s (in order); null = none anywhere
+        const _loftFlatCorners = (s, si) => {
+          if (!_flatCrn || !_rowCorners || !_rowCorners[si]) return null;
+          let any = false; const out = _rowCorners[si].map((crn, j) => { const L = []; for (let c = 0; c < crn.length; c++) if (crn[c]) { L.push(blendWith(s, si, e => e._rp[j][c][3])); any = true; } return L; });
+          return any ? out : null;
+        };
+        // A row as pieces: [j] -> the list of cubics from row[j] to row[j + 1] ({ p0..p3, last }); null when the rows are not true (off, the switch)
+        const _loftRowPieces = (row, spClosed, s, si) => {
+          if (!_rowTrue || !_rowSets || s === undefined || !_rowSets[si]) return null;
+          const out = [], vCount = spClosed ? divsV : divsV - 1, e0 = profileChains[si][0]._rp;
+          for (let j = 0; j < vCount; j++) {
+            const m = e0[j].length, list = []; let prev = row[j];
+            for (let c = 0; c < m; c++) {
+              const p1 = blendWith(s, si, e => e._rp[j][c][1]), p2 = blendWith(s, si, e => e._rp[j][c][2]);
+              const p3 = c === m - 1 ? row[(j + 1) % divsV] : blendWith(s, si, e => e._rp[j][c][3]);
+              list.push({ p0: prev, p1, p2, p3, last: c === m - 1 }); prev = p3;
+            }
+            out.push(list);
+          }
+          return out;
+        };
         // A cross-section row as cubics: Catmull-Rom tangents through the resampled points, so a curved loft's V edges and its layers are curves (S4 reads it for the Layer too)
-        const _loftRowCubics = (row, spClosed) => {
+        // (v20261212d) with s and si given and the rows true, the profiles' own pieces in one flat list instead
+        const _loftRowCubics = (row, spClosed, s, si) => {
+          const PC = _loftRowPieces(row, spClosed, s, si);
+          if (PC) return PC.flat();
           const out = [], vCount = spClosed ? divsV : divsV - 1;
           for (let j = 0; j < vCount; j++) {
             const j1 = (j + 1) % divsV, pA = row[j], pB = row[j1], jPrev = (j - 1 + divsV) % divsV, j2 = (j + 2) % divsV;
@@ -82354,7 +83120,7 @@
             else tA = [(pB[0] - pA[0]) / 3, (pB[1] - pA[1]) / 3, (pB[2] - pA[2]) / 3];
             if (canUseNext) { const next = row[j2]; tB = [(next[0] - pA[0]) / 6, (next[1] - pA[1]) / 6, (next[2] - pA[2]) / 6]; }
             else tB = [(pB[0] - pA[0]) / 3, (pB[1] - pA[1]) / 3, (pB[2] - pA[2]) / 3];
-            out.push({ p0: pA, p1: [pA[0] + tA[0], pA[1] + tA[1], pA[2] + tA[2]], p2: [pB[0] - tB[0], pB[1] - tB[1], pB[2] - tB[2]], p3: pB });
+            out.push({ p0: pA, p1: [pA[0] + tA[0], pA[1] + tA[1], pA[2] + tA[2]], p2: [pB[0] - tB[0], pB[1] - tB[1], pB[2] - tB[2]], p3: pB, last: true });
           }
           return out;
         };
@@ -82534,7 +83300,7 @@
             let sumZ = 0, zCount = 0;
             const _lpts = [];   // S3: screen samples for the layer's (near-)planar record
             if (this._bakeCollect) {   // BAKE TO FACES (S3): the layer as WORLD segments, with the colour it paints
-              const subs = []; for (let si = 0; si < numSubpaths; si++) { const c = sourceSubpaths[si].closed, row = []; for (let j = 0; j < divsV; j++) row.push(blendAtS(s, si, j)); const segs = []; if (ls.curvedSurface) for (const q of _loftRowCubics(row, c)) segs.push([q.p0, q.p1, q.p2, q.p3]); else { for (let j = 0; j + 1 < row.length; j++) segs.push(Path._bakeLine(row[j], row[j + 1])); if (c) segs.push(Path._bakeLine(row[row.length - 1], row[0])); } subs.push({ closed: c, segs }); }
+              const subs = []; for (let si = 0; si < numSubpaths; si++) { const c = sourceSubpaths[si].closed, row = []; for (let j = 0; j < divsV; j++) row.push(blendAtS(s, si, j)); const segs = []; if (ls.curvedSurface) for (const q of _loftRowCubics(row, c, s, si)) segs.push([q.p0, q.p1, q.p2, q.p3]); else { for (let j = 0; j + 1 < row.length; j++) segs.push(Path._bakeLine(row[j], row[j + 1])); if (c) segs.push(Path._bakeLine(row[row.length - 1], row[0])); } subs.push({ closed: c, segs }); }
               const lf = loftPal ? paletteColorAt(loftPal, li, layerCount + 1, ls.paletteMode) : fillColor;
               this._bakeCollect.push({ kind: 'layer', subs, fill: (allClosed && lf && lf !== 'none') ? lf : 'none' });
             }
@@ -82547,10 +83313,11 @@
               if (ls.curvedSurface) {   // LOFT LAYER AS CUBICS (PLAN-render-mode-family-completion-261030 S4): with Curved Surface a layer is the row's curves, as the mesh's V edges are; off, the polyline as before
                 const row = []; for (let j = 0; j < divsV; j++) row.push(blendAtS(s, si, j));
                 let open = false;
-                for (const q of _loftRowCubics(row, spClosed)) {
+                for (const q of _loftRowCubics(row, spClosed, s, si)) {
                   const a = toScreen(q.p0), b = toScreen(q.p1), c = toScreen(q.p2), e = toScreen(q.p3); if (!a || !b || !c || !e) continue;
                   if (!open) { dStr += `M${a.x},${a.y}`; open = true; }
-                  dStr += `C${b.x},${b.y} ${c.x},${c.y} ${e.x},${e.y}`; if (_ncSeg) _ncSeg.push({ k: 'C', p: [a, b, c, e] });
+                  const _pcP = _PC ? PerspCurve.seg(a, b, c, e) : null;   // PERSPECTIVE CURVES (v20261212b)
+                  dStr += _pcP ? PerspCurve.txt(_pcP, true) : `C${b.x},${b.y} ${c.x},${c.y} ${e.x},${e.y}`; if (_ncSeg) _ncSeg.push({ k: 'C', p: [a, b, c, e] });   // PERSPECTIVE CURVES
                   sumZ += a.z; zCount++; if (_lpts.length < 64) _lpts.push(a);
                 }
                 if (spClosed && open) dStr += 'Z';
@@ -82690,13 +83457,15 @@
           // --- Curved surface: build V-edge and U-edge Bezier CPs ---
           let gridVCurves = null;
           let gridUCurves = null;
+          let _jointU = null;   // (v20261212d) [i][j][c]: the U edge along the joint after cubic c of row edge j (a corner between two samples)
 
           if (isCurved) {
             // V-edge curves: for each cross-section row, build cubic CPs along the profile.
             // Since cross-section points are uniformly resampled, we use Catmull-Rom-style
             // tangent estimation to produce smooth V-edges through the resampled points.
             gridVCurves = [];
-            for (let i = 0; i <= segments; i++) gridVCurves.push(_loftRowCubics(crossSectionsForSp[i], spClosed));
+            // (v20261212d) a row edge is a LIST of cubics (the profile's own piece; one cubic for the Catmull-Rom rows of the switch's control)
+            for (let i = 0; i <= segments; i++) gridVCurves.push(_loftRowPieces(crossSectionsForSp[i], spClosed, i / segments, spIdx) || _loftRowCubics(crossSectionsForSp[i], spClosed).map(q => [q]));
 
             // U-edge curves: for each U-interval, sample two intermediate cross-sections
             // at 1/3 and 2/3 positions, then apply 4-point arc fitting.
@@ -82732,8 +83501,23 @@
               }
               gridUCurves.push(row);
             }
+            if (_rowSets && Path.LOFT_ROW_JOINT_EDGES) {   // the joints' U edges, the samples' way: the joint at rows i and i + 1, and blended at 1/3 and 2/3 between
+              _jointU = [];
+              for (let i = 0; i < segments; i++) {
+                const sA = i / segments, sB = (i + 1) / segments, sM1 = sA + (sB - sA) / 3, sM2 = sA + 2 * (sB - sA) / 3, rowJ = [];
+                for (let j = 0; j < gridVCurves[i].length; j++) {
+                  const L = []; for (let c = 0; c + 1 < gridVCurves[i][j].length; c++) {
+                    if (!_rowCorners[spIdx][j][c]) { L.push(null); continue; }   // a smooth joint: no edge
+                    const p0 = gridVCurves[i][j][c].p3, p3 = gridVCurves[i + 1][j][c].p3, q1 = blendWith(sM1, spIdx, e => e._rp[j][c][3]), q2 = blendWith(sM2, spIdx, e => e._rp[j][c][3]);
+                    const [cp1, cp2] = cubicCPsFrom4(p0, q1, q2, p3); L.push({ p0, p1: cp1, p2: cp2, p3 }); }
+                  rowJ.push(L); }
+                _jointU.push(rowJ);
+              }
+            }
           }
 
+          // (v20261212g) Curved Surface off: the corner points of every row ([i][j] -> points between row[j] and row[j + 1]); null = no corner, the quads of before
+          let _fK = null; { const k0 = _loftFlatCorners(0, spIdx); if (k0) { _fK = [k0]; for (let i = 1; i < crossSectionsForSp.length; i++) _fK.push(_loftFlatCorners(i / segments, spIdx)); } }
           // Generate quad mesh
           for (let i = 0; i < crossSectionsForSp.length - 1; i++) {
             const rowA = crossSectionsForSp[i];
@@ -82742,11 +83526,21 @@
 
             for (let j = 0; j < vCount; j++) {
               const j1 = (j + 1) % divsV;
+              // (v20261212d) a row edge of several cubics (a corner between two samples): one sub-quad a cubic, a joint's U edge between them
+              // the runs of cubics between corner joints: [c0, c1) each; one run (no corner inside) = the quad of before
+              const _runs = []; { const m = gridVCurves ? gridVCurves[i][j].length : 1; let c0 = 0; if (_jointU) for (let c = 0; c + 1 < m; c++) if (_jointU[i][j][c]) { _runs.push([c0, c + 1]); c0 = c + 1; } _runs.push([c0, m]); }
+              // (v20261212g) Curved Surface off with a corner between the samples: the row edge's chain through its corners, one sub-quad a chord
+              const _fb = _fK ? [rowA[j], ..._fK[i][j], rowA[j1]] : null, _ft = _fK ? [rowB[j], ..._fK[i + 1][j], rowB[j1]] : null;
+              const _nSub = _fb ? _fb.length - 1 : _runs.length;
+              for (let _c = 0; _c < _nSub; _c++) {
+              const _sub = !_fb && _nSub > 1, _r0 = _fb ? 0 : _runs[_c][0], _r1 = _fb ? 0 : _runs[_c][1];
+              const _bv = gridVCurves ? (_sub ? gridVCurves[i][j].slice(_r0, _r1) : gridVCurves[i][j]) : null, _tv = gridVCurves ? (_sub ? gridVCurves[i + 1][j].slice(_r0, _r1) : gridVCurves[i + 1][j]) : null;
+              const _lu = gridUCurves ? ((_sub && _c > 0) ? _jointU[i][j][_r0 - 1] : gridUCurves[i][j]) : null, _ru = gridUCurves ? ((_sub && _c < _nSub - 1) ? _jointU[i][j][_r1 - 1] : gridUCurves[i][j1]) : null;
 
-              const p0 = rowA[j], p1 = rowA[j1], p2 = rowB[j1], p3 = rowB[j];
+              const p0 = _fb ? _fb[_c] : _sub ? _bv[0].p0 : rowA[j], p1 = _fb ? _fb[_c + 1] : _sub ? _bv[_bv.length - 1].p3 : rowA[j1], p2 = _fb ? _ft[_c + 1] : _sub ? _tv[_tv.length - 1].p3 : rowB[j1], p3 = _fb ? _ft[_c] : _sub ? _tv[0].p0 : rowB[j];
               // BAKE TO FACES (S3): before the cull - a bake is the whole surface, the cull follows the camera
               if (this._bakeCollect) this._bakeCollect.push({ kind: 'quad', pts: [p0, p1, p2, p3], fill: (loftPal ? paletteColorAt(loftPal, i, crossSectionsForSp.length - 1, ls.paletteMode) : fillColor) || 'none',
-                curves: (isCurved && gridVCurves && gridUCurves) ? { a: gridVCurves[i][j], b: gridVCurves[i + 1][j] } : null, uc: (isCurved && gridVCurves && gridUCurves) ? { l: gridUCurves[i][j], r: gridUCurves[i][j1] } : null });
+                curves: (isCurved && gridVCurves && gridUCurves) ? { a: _bv, b: _tv } : null, uc: (isCurved && gridVCurves && gridUCurves) ? { l: _lu, r: _ru } : null });
 
               // Compute face normal for backface culling / simple sides
               // Use adjacent edges (not diagonals) for a consistent winding-aware normal
@@ -82778,40 +83572,44 @@
 
               if (isCurved && gridVCurves && gridUCurves) {
                 // Curved face: build SVG path with cubic Bezier edges
-                const botV = gridVCurves[i][j];     // bottom V-edge (rowA, j→j1)
-                const topV = gridVCurves[i + 1][j]; // top V-edge (rowB, j→j1)
-                const leftU = gridUCurves[i][j];     // left U-edge (j, rowA→rowB)
-                const rightU = gridUCurves[i][j1];   // right U-edge (j1, rowA→rowB)
+                // (v20261212d) the two V edges are LISTS of cubics (the profile's own piece: more than one where a corner falls between two
+                // samples); one cubic each writes the same string as before, byte for byte.
+                const botV = _bv;     // bottom V-edge (rowA, j→j1)
+                const topV = _tv; // top V-edge (rowB, j→j1)
+                const leftU = _lu;     // left U-edge (j, rowA→rowB)
+                const rightU = _ru;   // right U-edge (j1, rowA→rowB)
 
-                const s00 = toScreen(botV.p0);
-                const sv1 = toScreen(botV.p1);
-                const sv2 = toScreen(botV.p2);
-                const s01 = toScreen(botV.p3);
-                const s10 = toScreen(topV.p0);
-                const sv3 = toScreen(topV.p1);
-                const sv4 = toScreen(topV.p2);
-                const s11 = toScreen(topV.p3);
+                const botS = botV.map(q => [toScreen(q.p0), toScreen(q.p1), toScreen(q.p2), toScreen(q.p3)]);
+                const topS = topV.map(q => [toScreen(q.p0), toScreen(q.p1), toScreen(q.p2), toScreen(q.p3)]);
+                const s00 = botS[0][0];
+                const s01 = botS[botS.length - 1][3];
+                const s10 = topS[0][0];
+                const s11 = topS[topS.length - 1][3];
                 const su_l1 = toScreen(leftU.p1);
                 const su_l2 = toScreen(leftU.p2);
                 const su_r1 = toScreen(rightU.p1);
                 const su_r2 = toScreen(rightU.p2);
 
-                if (!s00 || !s01 || !s10 || !s11 ||
-                  !sv1 || !sv2 || !sv3 || !sv4 ||
+                if (botS.some(c => !c[0] || !c[1] || !c[2] || !c[3]) || topS.some(c => !c[0] || !c[1] || !c[2] || !c[3]) ||
                   !su_l1 || !su_l2 || !su_r1 || !su_r2) continue;
 
                 avgZ = (s00.z + s01.z + s10.z + s11.z) / 4;
 
                 // Bottom V-edge → Right U-edge → Top V-edge (reversed) → Left U-edge (reversed)
-                d = `M ${s00.x} ${s00.y} ` +
-                  `C ${sv1.x} ${sv1.y}, ${sv2.x} ${sv2.y}, ${s01.x} ${s01.y} ` +
-                  `C ${su_r1.x} ${su_r1.y}, ${su_r2.x} ${su_r2.y}, ${s11.x} ${s11.y} ` +
-                  `C ${sv4.x} ${sv4.y}, ${sv3.x} ${sv3.y}, ${s10.x} ${s10.y} ` +
-                  `C ${su_l2.x} ${su_l2.y}, ${su_l1.x} ${su_l1.y}, ${s00.x} ${s00.y} Z`;
-                if (_NC && (s00.w <= _NCE || s01.w <= _NCE || s10.w <= _NCE || s11.w <= _NCE || sv1.w <= _NCE || sv2.w <= _NCE || sv3.w <= _NCE || sv4.w <= _NCE || su_l1.w <= _NCE || su_l2.w <= _NCE || su_r1.w <= _NCE || su_r2.w <= _NCE)) {   // NEAR CLIP (v20261123l, N5c)
-                  const nc = NearClip.face([{ k: 'C', p: [s00, sv1, sv2, s01] }, { k: 'C', p: [s01, su_r1, su_r2, s11] }, { k: 'C', p: [s11, sv4, sv3, s10] }, { k: 'C', p: [s10, su_l2, su_l1, s00] }], !!(loftPal || (fillColor && fillColor !== 'none')));
+                const _edges = [...botS, [s01, su_r1, su_r2, s11], ...topS.slice().reverse().map(c => [c[3], c[2], c[1], c[0]]), [s10, su_l2, su_l1, s00]];
+                d = `M ${s00.x} ${s00.y} ` + _edges.map(c => `C ${c[1].x} ${c[1].y}, ${c[2].x} ${c[2].y}, ${c[3].x} ${c[3].y} `).join('') + 'Z';
+                if (_PC) {   // PERSPECTIVE CURVES (v20261212b): the quad's four edges drawn true - each edge one solve, shared with the quad beside it
+                  const _pcE = _edges, _pcQ = _pcE.map(c => PerspCurve.seg(c[0], c[1], c[2], c[3]));   // PERSPECTIVE CURVES (v20261212d: a row edge may be several cubics, each its own solve)
+                  if (_pcQ.some(Boolean)) d = `M ${s00.x} ${s00.y}` + _pcE.map((c, k) => _pcQ[k] ? PerspCurve.txt(_pcQ[k]) : ` C ${c[1].x} ${c[1].y}, ${c[2].x} ${c[2].y}, ${c[3].x} ${c[3].y}`).join('') + ' Z';   // PERSPECTIVE CURVES
+                }
+                if (_NC && _edges.some(c => c[0].w <= _NCE || c[1].w <= _NCE || c[2].w <= _NCE || c[3].w <= _NCE)) {   // NEAR CLIP (v20261123l, N5c)
+                  const nc = NearClip.face(_edges.map(c => ({ k: 'C', p: c })), !!(loftPal || (fillColor && fillColor !== 'none')));
                   if (nc) { if (nc.empty) continue; d = nc.d; avgZ = nc.z; ncQuadCut = true; }
                 }
+                // fitQuadIx's points: the corners, the bottom then the top edge's control points (and their joints), the U edges' - the order of before for one cubic
+                var _ixP = [s00, s01, s10, s11];
+                for (const E of [botS, topS]) E.forEach((c, k) => { _ixP.push(c[1], c[2]); if (k < E.length - 1) _ixP.push(c[3]); });
+                _ixP.push(su_l1, su_l2, su_r1, su_r2);
               } else {
                 // Flat quad — a <path>, not a <polygon>: the RI kernel and MaskRender parse
                 // face geometry from the 'd' attribute (ringsFromElement /
@@ -82873,10 +83671,11 @@
                 // define the drawn outline) must pass the residual gate. A
                 // genuinely curved patch stays bare (no approximate planes;
                 // an analytic xr-style identity is a possible future step).
-                const ix = ncQuadCut ? null : fitQuadIx([s00, s01, s10, s11, sv1, sv2, sv3, sv4, su_l1, su_l2, su_r1, su_r2]);
+                const ix = ncQuadCut ? null : fitQuadIx(_ixP);
                 if (ix) curvedEntry.ix = ix;
               }
               faceList.push(curvedEntry);
+              } // the sub-quads (v20261212d)
             }
           }
         } // end subpath loop
@@ -82891,8 +83690,13 @@
           const capFill = ((isStart ? ls.capStartMode : ls.capEndMode) === 'side')
             ? (loftPal ? paletteColorAt(loftPal, isStart ? 0 : nSec - 1, nSec, ls.paletteMode) : fillColor)
             : resolvedFill;
+          // THE CURVED CAP (v20261212c, PLAN-loft-curved-cap-261212): with Curved Surface on, a cap ring is the end row's own cubics - the SAME
+          // _loftRowCubics the band's first / last V edges are drawn from (and under a perspective camera the same PerspCurve.seg pieces), so cap
+          // and band share their edge; it was the straight polygon through the row's points (19.9 units off the band at Divisions V 3, 2.2 at 16).
+          // The depth plane is still fitted from the row's points (they lie on it); the masks read the outline from the d. Off: the polygon, byte for byte.
+          const capCurved = isCurved && Path.LOFT_CAP_CURVES;
           if (this._bakeCollect) {   // BAKE TO FACES (S3): the closed sections of this end, one compound face
-            const subs = []; for (let si2 = 0; si2 < numSubpaths; si2++) { if (!sourceSubpaths[si2].closed) continue; const sec = crossSectionsAll[si2][sectionIdx], segs = []; for (let j = 0; j < sec.length; j++) segs.push(Path._bakeLine(sec[j], sec[(j + 1) % sec.length])); subs.push({ closed: true, segs }); }
+            const subs = []; for (let si2 = 0; si2 < numSubpaths; si2++) { if (!sourceSubpaths[si2].closed) continue; const sec = crossSectionsAll[si2][sectionIdx], segs = []; if (capCurved) { for (const q of _loftRowCubics(sec, true, sectionIdx / segments, si2)) segs.push([q.p0, q.p1, q.p2, q.p3]); } else { const fk = _loftFlatCorners(sectionIdx / segments, si2); for (let j = 0; j < sec.length; j++) { const ch = fk ? [sec[j], ...fk[j], sec[(j + 1) % sec.length]] : [sec[j], sec[(j + 1) % sec.length]]; for (let c = 0; c + 1 < ch.length; c++) segs.push(Path._bakeLine(ch[c], ch[c + 1])); } } subs.push({ closed: true, segs }); }   // (v20261212g) the cap's ring through its corners
             if (subs.length) this._bakeCollect.push({ kind: 'cap', isStart, subs, fill: capFill || 'none' });
           }
           // Per-subpath chunks (aligned with subPathData indices) so wide
@@ -82904,15 +83708,36 @@
             if (!sourceSubpaths[si2].closed) continue;
             const section = crossSectionsAll[si2][sectionIdx];
             const ncC = _NC ? [] : null;   // NEAR CLIP (v20261123l, N5c)
+            let ncCC = null;   // the curved cap's segments for the near clip: C records whose four screen points keep w
+            if (capCurved) {
+              ncCC = _NC ? [] : null;
+              for (const q of _loftRowCubics(section, true, sectionIdx / segments, si2)) {
+                const a = toScreen(q.p0), b = toScreen(q.p1), c = toScreen(q.p2), e = toScreen(q.p3);
+                if (!a || !b || !c || !e) return;
+                if (!chunk.d) { chunk.d = `M${a.x},${a.y}`; chunk.zSum += a.z; chunk.zCnt++; if (chunk.ixPts) chunk.ixPts.push(a); }
+                const P = _PC ? PerspCurve.seg(a, b, c, e) : null;   // PERSPECTIVE CURVES (v20261212c): the band's own solve of this edge
+                chunk.d += P ? PerspCurve.txt(P, true) : `C${b.x},${b.y} ${c.x},${c.y} ${e.x},${e.y}`;
+                if (q.last && q.p3 !== section[0]) { chunk.zSum += e.z; chunk.zCnt++; if (chunk.ixPts) chunk.ixPts.push(e); }
+                if (ncCC) ncCC.push({ k: 'C', p: [a, b, c, e] });
+              }
+            } else {
+            const _capK = _loftFlatCorners(sectionIdx / segments, si2);   // (v20261212g) Curved Surface off: the ring passes through the corners between its samples (the band's columns)
             for (let j = 0; j < section.length; j++) {
-              const sc = toScreen(section[j]);
+              for (const pt of (_capK ? [section[j], ..._capK[j]] : [section[j]])) {
+              const sc = toScreen(pt);
               if (!sc) return;
-              chunk.d += (j === 0 ? `M${sc.x},${sc.y}` : `L${sc.x},${sc.y}`);
+              chunk.d += (!chunk.d ? `M${sc.x},${sc.y}` : `L${sc.x},${sc.y}`);
               chunk.zSum += sc.z; chunk.zCnt++;
               if (chunk.ixPts) chunk.ixPts.push(sc);
               if (ncC) ncC.push(sc);
+              }
+            }
             }
             if (chunk.d) chunk.d += 'Z';
+            if (ncCC && ncCC.length && ncCC.some(r => r.p.some(q => !(q.w > _NCE)))) {   // NEAR CLIP: the curved cap crossing the eye's plane, cut where it is assembled
+              const nc = NearClip.face(ncCC, !!(capFill && capFill !== 'none'));
+              if (nc) { chunk.d = nc.empty ? '' : nc.d; chunk.zSum = nc.z; chunk.zCnt = nc.empty ? 0 : 1; chunk.ixPts = null; }
+            }
             if (ncC && ncC.length >= 3 && ncC.some(q => !(q.w > _NCE))) {   // a cap ring with a point behind the eye: cut (a loop when the cap is painted filled)
               const nc = NearClip.face(ncC.map((q, j) => ({ k: 'L', p: [q, ncC[(j + 1) % ncC.length]] })), !!(capFill && capFill !== 'none'));
               if (nc) { chunk.d = nc.empty ? '' : nc.d; chunk.zSum = nc.z; chunk.zCnt = nc.empty ? 0 : 1; chunk.ixPts = null; }
@@ -82988,6 +83813,15 @@
                 const el = _pointMark(ptShape, ptSize, ptColor, sc.x, sc.y);   // DRAW POINTS (v20261207za, C18): the one builder
                 if (!el) continue;
                 faceList.push({ element: el, z: sc.z });
+                // (v20261212d) a CORNER joint of row edge j is a mesh node now (its own U edge): a point there too - the sweep and the revolve
+                // mark every node they draw (their horizon rows included). A smooth joint is no node: no point.
+                if (((isCurved && Path.LOFT_ROW_JOINT_EDGES) || _flatCrn) && _rowCorners && _rowCorners[si2] && _rowCorners[si2][j]) {   // (v20261212g) a flat loft's corner column is a node too
+                  const crn = _rowCorners[si2][j];
+                  for (let c = 0; c < crn.length; c++) if (crn[c]) {
+                    const sj = toScreen(blendWith(i / segments, si2, e => e._rp[j][c][3])); if (!sj || (_NC && !(sj.w > _NCE))) continue;
+                    const ej = _pointMark(ptShape, ptSize, ptColor, sj.x, sj.y); if (ej) faceList.push({ element: ej, z: sj.z });
+                  }
+                }
               }
             }
           }
@@ -83391,8 +84225,11 @@
         const run = (seg, m) => {   // the segment's screen curve as the d draws it (the projected control points), 12 samples
           const C = seg.type === 'L' ? [seg.pStart, seg.pEnd] : (seg.type === 'Q' ? [seg.p0, seg.p1, seg.p2] : [seg.p0, seg.p1, seg.p2, seg.p3]);
           const S = C.map(c => P(c, m)); if (S.some(q => !q)) return null;
+          // PERSPECTIVE CURVES (v20261211c): the d draws the TRUE picture - each control point weighted by its w (a rational curve)
+          const W = PerspCurve.on(m) ? C.map(c => PerspCurve.w(m, [c[0], c[1], c[2] || 0])) : null;
           const out = []; for (let i = 0; i <= 12; i++) { const t = i / 12, u = 1 - t;
             const k = S.length === 2 ? [u, t] : (S.length === 3 ? [u * u, 2 * u * t, t * t] : [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]);
+            if (W) { let x = 0, y = 0, s = 0; for (let j = 0; j < S.length; j++) { const kw = k[j] * W[j]; x += kw * S[j][0]; y += kw * S[j][1]; s += kw; } out.push([x / s, y / s]); continue; }   // PERSPECTIVE CURVES
             let x = 0, y = 0; for (let j = 0; j < S.length; j++) { x += k[j] * S[j][0]; y += k[j] * S[j][1]; } out.push([x, y]); }
           return out;
         };
@@ -83833,6 +84670,7 @@
           }
         }
 
+        const _pcF = PerspCurve.on(mvpFront), _pcB = PerspCurve.on(mvpBack);   // PERSPECTIVE CURVES (v20261211c): the runs drawn true
         finalChains.forEach(chain => {
           // Generate Ribbon for each chain
           if (chain.length === 0) return;
@@ -83869,7 +84707,9 @@
               const tv3 = transformProjectedVertex(seg.p3, mvpFront);
               if (tv1 && tv2 && tv3) {
                 const p1 = pt(tv1); const p2 = pt(tv2); const p3 = pt(tv3);
-                d += `C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y} `;
+                const tv0 = _pcF ? transformProjectedVertex(seg.p0, mvpFront) : null, p0 = tv0 ? pt(tv0) : null;   // PERSPECTIVE CURVES (v20261211c)
+                const pcd = p0 ? PerspCurve.cubic([p0.x, p0.y], [p1.x, p1.y], [p2.x, p2.y], [p3.x, p3.y], PerspCurve.w(mvpFront, seg.p0), PerspCurve.w(mvpFront, seg.p1), PerspCurve.w(mvpFront, seg.p2), PerspCurve.w(mvpFront, seg.p3)) : null;   // PERSPECTIVE CURVES
+                d += pcd !== null ? pcd : `C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y} `;
                 totalZ += tv1[2] + tv2[2] + tv3[2]; zCount += 3;
               }
             } else if (seg.type === 'Q') {
@@ -83877,7 +84717,9 @@
               const tv2 = transformProjectedVertex(seg.p2, mvpFront);
               if (tv1 && tv2) {
                 const p1 = pt(tv1); const p2 = pt(tv2);
-                d += `Q ${p1.x} ${p1.y}, ${p2.x} ${p2.y} `;
+                const tv0 = _pcF ? transformProjectedVertex(seg.p0, mvpFront) : null, p0 = tv0 ? pt(tv0) : null;   // PERSPECTIVE CURVES
+                const pcd = p0 ? PerspCurve.quad([p0.x, p0.y], [p1.x, p1.y], [p2.x, p2.y], PerspCurve.w(mvpFront, seg.p0), PerspCurve.w(mvpFront, seg.p1), PerspCurve.w(mvpFront, seg.p2)) : null;   // PERSPECTIVE CURVES
+                d += pcd !== null ? pcd : `Q ${p1.x} ${p1.y}, ${p2.x} ${p2.y} `;
                 totalZ += tv1[2] + tv2[2]; zCount += 2;
               }
             }
@@ -83913,7 +84755,9 @@
               const tv0 = transformProjectedVertex(seg.p0, mvpBack);
               if (tv0 && tv1 && tv2) {
                 const p2 = pt(tv2); const p1 = pt(tv1); const p0 = pt(tv0);
-                d += `C ${p2.x} ${p2.y}, ${p1.x} ${p1.y}, ${p0.x} ${p0.y} `;
+                const tv3 = _pcB ? transformProjectedVertex(seg.p3, mvpBack) : null, p3 = tv3 ? pt(tv3) : null;   // PERSPECTIVE CURVES (v20261211c)
+                const pcd = p3 ? PerspCurve.cubic([p3.x, p3.y], [p2.x, p2.y], [p1.x, p1.y], [p0.x, p0.y], PerspCurve.w(mvpBack, seg.p3), PerspCurve.w(mvpBack, seg.p2), PerspCurve.w(mvpBack, seg.p1), PerspCurve.w(mvpBack, seg.p0)) : null;   // PERSPECTIVE CURVES
+                d += pcd !== null ? pcd : `C ${p2.x} ${p2.y}, ${p1.x} ${p1.y}, ${p0.x} ${p0.y} `;
                 totalZ += tv2[2] + tv1[2] + tv0[2]; zCount += 3;
               }
             } else if (seg.type === 'Q') {
@@ -83921,7 +84765,9 @@
               const tv0 = transformProjectedVertex(seg.p0, mvpBack);
               if (tv0 && tv1) {
                 const p1 = pt(tv1); const p0 = pt(tv0);
-                d += `Q ${p1.x} ${p1.y}, ${p0.x} ${p0.y} `;
+                const tv2 = _pcB ? transformProjectedVertex(seg.p2, mvpBack) : null, p2 = tv2 ? pt(tv2) : null;   // PERSPECTIVE CURVES
+                const pcd = p2 ? PerspCurve.quad([p2.x, p2.y], [p1.x, p1.y], [p0.x, p0.y], PerspCurve.w(mvpBack, seg.p2), PerspCurve.w(mvpBack, seg.p1), PerspCurve.w(mvpBack, seg.p0)) : null;   // PERSPECTIVE CURVES
+                d += pcd !== null ? pcd : `Q ${p1.x} ${p1.y}, ${p0.x} ${p0.y} `;
                 totalZ += tv1[2] + tv0[2]; zCount += 2;
               }
             }
@@ -92362,8 +93208,10 @@
       const vpM = matrixMultiply(activeCamera.createProjectionMatrix(), activeCamera.createViewMatrix()), mvp = resolveObjectMVP(o, vpM), vs = getViewScale();
       const S = span.cps.map(q => { const fp = framePxSeen(q, mvp); return fp ? [fp[0] * vs + width / 2 + CANVAS_OFFSET_X, fp[1] * vs + height / 2 + CANVAS_OFFSET_Y] : null; });   // C11 (v20261207zf)
       let bt = 0.5;
+      const _pc = PerspCurve.on(mvp);   // PERSPECTIVE CURVES (v20261211c): the drawn curve is the true picture - its own points projected
       if (!S.some(q => !q)) { let bd = Infinity; for (let i = 0; i <= 48; i++) { const u = i / 48, w = 1 - u, k = [w * w * w, 3 * w * w * u, 3 * w * u * u, u * u * u];
-        const x = k[0] * S[0][0] + k[1] * S[1][0] + k[2] * S[2][0] + k[3] * S[3][0], y = k[0] * S[0][1] + k[1] * S[1][1] + k[2] * S[2][1] + k[3] * S[3][1];
+        const _f = _pc ? PerspCurve.at3(span.cps, mvp, u) : null; if (_pc && !_f) continue;   // PERSPECTIVE CURVES
+        const x = _f ? _f[0] * vs + width / 2 + CANVAS_OFFSET_X : k[0] * S[0][0] + k[1] * S[1][0] + k[2] * S[2][0] + k[3] * S[3][0], y = _f ? _f[1] * vs + height / 2 + CANVAS_OFFSET_Y : k[0] * S[0][1] + k[1] * S[1][1] + k[2] * S[2][1] + k[3] * S[3][1];
         const dd = Math.hypot(x - event.clientX, y - event.clientY); if (dd < bd) { bd = dd; bt = u; } } }
       const c = span.cps, w = 1 - bt, k = [w * w * w, 3 * w * w * bt, 3 * w * bt * bt, bt * bt * bt];
       const P = [0, 1, 2].map(i => k[0] * (c[0][i] || 0) + k[1] * (c[1][i] || 0) + k[2] * (c[2][i] || 0) + k[3] * (c[3][i] || 0));
@@ -92867,6 +93715,10 @@
       };
       const N = 24;
       let best = null;
+      // PERSPECTIVE CURVES (v20261211c): under a perspective camera the curve drawn is the TRUE picture of the 3D curve (within
+      // PerspCurve.TOL under Exact), so the hit test samples that - the 3D curve's own points projected, t the 3D parameter - never the
+      // cubic through the four projected points (9.8 units off it on the owner's Rect_1). Off / a parallel camera: the old samples exactly.
+      const _pc = PerspCurve.on(mvp);
       for (const span of spans) {
         const S = span.cps.map(toScreen);
         if (S.some(p => !p)) continue;
@@ -92874,7 +93726,9 @@
         for (let i = 0; i <= N; i++) {
           const t = i / N, u = 1 - t;
           const a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
-          const cur = { x: a * S[0].x + b * S[1].x + c * S[2].x + d * S[3].x, y: a * S[0].y + b * S[1].y + c * S[2].y + d * S[3].y, t };
+          const _f = _pc ? PerspCurve.at3(span.cps, mvp, t) : null;   // PERSPECTIVE CURVES
+          if (_pc && !_f) { prev = null; continue; }
+          const cur = _f ? { x: _f[0] * viewScale + tX, y: _f[1] * viewScale + tY, t } : { x: a * S[0].x + b * S[1].x + c * S[2].x + d * S[3].x, y: a * S[0].y + b * S[1].y + c * S[2].y + d * S[3].y, t };
           if (prev) {
             const dx = cur.x - prev.x, dy = cur.y - prev.y;
             const L2 = dx * dx + dy * dy;
@@ -95923,9 +96777,11 @@
         const loftRenderModeInput = document.getElementById('loftRenderModeInput');
         if (loftRenderModeInput && document.activeElement !== loftRenderModeInput) {
           loftRenderModeInput.value = isPath && selectedObject.loftSettings?.renderMode ? selectedObject.loftSettings.renderMode : 'mesh';
+          if (isPath && loftRenderModeInput.value === 'mesh' && selectedObject.loftSettings?.exactRender === true) loftRenderModeInput.value = 'exact';   // (v20261212h, X2) Mesh + exactRender = Exact
           loftRenderModeInput.disabled = !isPath || !loftEnabled;
         }
         const loftRenderMode = loftRenderModeInput ? loftRenderModeInput.value : 'mesh';
+        BooleanDraw.exactHint(document.getElementById('loftExactHint'), loftRenderMode === 'exact' && isPath && loftEnabled ? selectedObject : null, 'Mesh');   // (v20261212h, X2)
         const loftLG = document.getElementById('loftLayerGroup');
         if (loftLG) loftLG.style.display = (loftRenderMode === 'layer') ? '' : 'none';
         const loftSG = document.getElementById('loftStacksGroup');
@@ -101167,7 +102023,7 @@
           loftAutoAlignInput: ['autoAlign'], loftCapStartInput: ['capStartMode', 'showCapStart'], loftCapEndInput: ['capEndMode', 'showCapEnd'],
           loftColorEnabledInput: ['useSurfaceColor'], loftColorInput: ['surfaceColor'], loftColorHexInput: ['surfaceColor'],
           loftDivisionsVInput: ['divisionsV'], loftSimpleSidesInput: ['simpleSides'], loftCurvedInput: ['curvedSurface'],
-          loftRenderModeInput: ['renderMode'], loftLayerCountInput: ['layerCount'], loftStackCountInput: ['stackCount'], loftStackSnapInput: ['stackSnap'], loftStackAxisInput: ['stackAxis'],
+          loftRenderModeInput: ['renderMode', 'exactRender'], loftLayerCountInput: ['layerCount'], loftStackCountInput: ['stackCount'], loftStackSnapInput: ['stackSnap'], loftStackAxisInput: ['stackAxis'],
           loftDrawPointsInput: ['drawPoints'], loftPointSizeInput: ['pointSize'], loftPointColorInput: ['pointColor'],
           loftPointColorHexInput: ['pointColor'], loftPointShapeInput: ['pointShape'] } },
         vertexPointSettings: { enable: 'vertexDrawPointsInput', prefix: 'vertex', fields: {
@@ -101649,7 +102505,9 @@
 
           // Render Mode + Layer Count
           const loftRmInput = document.getElementById('loftRenderModeInput');
-          if (loftRmInput) obj.loftSettings.renderMode = loftRmInput.value;
+          // (v20261212h, X2) Exact is stored as Mesh + exactRender true (the extrusion's precedent): an older build opens it as Mesh, which is
+          // also what this build draws where the engine will not take the loft
+          if (loftRmInput) { obj.loftSettings.renderMode = loftRmInput.value === 'exact' ? 'mesh' : loftRmInput.value; if (loftRmInput.value === 'exact') obj.loftSettings.exactRender = true; else delete obj.loftSettings.exactRender; }
           const loftLcInput = document.getElementById('loftLayerCountInput');
           if (loftLcInput) obj.loftSettings.layerCount = parseInt(loftLcInput.value) || 16;
           const loftScInput = document.getElementById('loftStackCountInput');
@@ -119907,6 +120765,7 @@
       // size in world units, titled w / h / d (x / y / z stay the factor's, at the keys); w on the edge lower on screen, h on the edge
       // further right. Readings, not pills: no field holds a size. A single path; the box is its points' box (an extrusion's depth is not
       // in it). The box before is exact under pivot rotation and shear: the points are carried through inverse(shape now) x shape then.
+      PENDING_NO_BOX: true,   // (v20261211a) no selection box while a shape tool draws its pending shape's frame (selBoxDraw); false = v20261209f
       SHAPE_MARKS: true, EXTRUDE_MARKS: true, PIVOT_MARKS: true, SCALE_MARKS: true, RADIUS_OUTSIDE: false, SCALE_SIZE: true, SCALE_LIVE: true, SCALE_SEAT_CLEAR: true, SIDE_FACE_HOVER: true, SEAT_STEPS: 8, SEAT_STEP_PX: 12, SCALE_BOX_OP: 0.35, SCALE_BEFORE_OP: 0.2, RADIUS_ARROW: true, SPIRAL_MARKS: true, SPIRAL_FAR: true,
       // v20261122n THE SPIRAL TOOL (SPIRAL_MARKS; plan _plans/PLAN-spiral-marks-261122.md, four rounds on the live mock). A spiral is defined
       // by radii, so its frame is its CIRCLES (the shapes have a box): the END circle at the full height, the START circle in the plane
@@ -120373,6 +121232,13 @@
       selBoxDraw(vpMatrix, scale) {
         if (!showBBox || !selectedObject) return;
         if (this.SCALE_LIVE && this.tm.sizeOf()) return;   // the Scale tool draws its own box (tm.sizeOf: its live box's gate)
+        // A PENDING SHAPE'S FRAME IS ITS BOX (v20261211a, the owner: "while a shape is pending in a shape tool, do not draw the bounding box").
+        // The Polygon / Star / Ellipse tool draws its own chain-line frame round a pending shape (tm.draw's `if (sh)` branch, .drag-shape-frame:
+        // the radii's rectangle) and the pending shape is the selection, so both showed - on a curved path the box (the drawn curve's) sat
+        // inside the frame (the control points'). The frame's own gate decides both: `enabled` (_drawInner's) and tm.shapeOf() - never a
+        // second copy of the condition. Confirm, Esc, another tool: shapeOf answers null and the box is back. PENDING_NO_BOX = false: the
+        // build before (both drawn), a probe's control.
+        if (this.PENDING_NO_BOX && this.enabled && this.tm.shapeOf()) return;
         const g = pathHighlightGroup; if (!g) return;
         let cw = [], flat = null, M = vpMatrix;
         if (selectedObjects && selectedObjects.length > 1) {
@@ -121792,7 +122658,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
         "extrudeRenderModeInput": "How the 3D form is drawn as paths: Clean merges the faces into the fewest pieces, Mesh keeps every face, Layer draws one outline per step, Stacks draws slices along the form, Line draws the profile as one stroke along it, Exact the exactly cut pieces.",
         "revolveRenderModeInput": "How the 3D form is drawn as paths: Clean merges the faces into the fewest pieces, Mesh keeps every face, Layer draws one outline per step, Stacks draws slices along the form, Line draws the profile as one stroke along it, Silhouette only the outline, Exact the exactly cut pieces.",
         "sweepRenderModeInput": "How the 3D form is drawn as paths: Clean merges the faces into the fewest pieces, Mesh keeps every face, Layer draws one outline per step, Stacks draws slices along the form, Line draws the profile as one stroke along it.",
-        "loftRenderModeInput": "How the 3D form is drawn as paths: Mesh keeps every face, Layer draws one outline per step, Stacks draws slices along the form.",
+        "loftRenderModeInput": "How the 3D form is drawn as paths: Mesh keeps every face, Layer draws one outline per step, Stacks draws slices along the form, Exact the exactly cut pieces.",
         "extrudePaletteModeInput": "How the side colours run: one per authored segment of the profile (Cycle), blended from the first to the last (Interpolate), or blended round and back to the first (Loop, for a closed run - no seam).",
         "revolvePaletteModeInput": "How the side colours run: one per authored segment of the profile (Cycle), blended from the first to the last (Interpolate), or blended round and back to the first (Loop, for a closed run - no seam).",
         "sweepPaletteModeInput": "How the side colours run: one per authored segment of the profile (Cycle), blended from the first to the last (Interpolate), or blended round and back to the first (Loop, for a closed run - no seam).",
@@ -122346,6 +123212,14 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
         const cb = document.getElementById('viewFlyCb');
         if (cb) { cb.checked = _vfOn; cb.addEventListener('change', () => { setCameraFlyEnabled(cb.checked); saveSettings({ viewFly: cb.checked }); }); }
       }
+      // PERSPECTIVE CURVES (v20261211c): the app setting, persisted; absent = Exact. PerspCurve.set is its one writer.
+      {
+        let _pcm = 'exact';
+        try { const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); if (PerspCurve.MODES.includes(s.perspCurves)) _pcm = s.perspCurves; } catch (e) { }
+        PerspCurve.set(_pcm);
+        const cb = document.getElementById('perspCurvesCb');   // (v20261213a) a checkbox: ticked = 'exact', unticked = 'off' - the stored values as before
+        if (cb) { cb.checked = PerspCurve.mode === 'exact'; cb.addEventListener('change', () => { if (PerspCurve.set(cb.checked ? 'exact' : 'off')) { saveSettings({ perspCurves: PerspCurve.mode }); SubView._dirty = true; requestRender(); } }); }
+      }
       // CURVILINEAR (v20261207t): the experimental gate, persisted; absent = CURVILINEAR_DEFAULT_ON (off)
       {
         let _cvOn = CURVILINEAR_DEFAULT_ON;
@@ -122742,6 +123616,7 @@ ok('blend: linear in the line\'s length, capped at home (0) and at the line (1)'
           setCameraFlyEnabled(CAMERA_FLY_DEFAULT_ON); { const c = document.getElementById('viewFlyCb'); if (c) c.checked = CAMERA_FLY_DEFAULT_ON; }
           setCurvilinearEnabled(CURVILINEAR_DEFAULT_ON); { const c = document.getElementById('curvilinearCb'); if (c) c.checked = CURVILINEAR_DEFAULT_ON; }   // CURVILINEAR (v20261207t): OFF
           setShowBBox(true);   // SHOW BOUNDING BOX: on (v20261206zl, the owner's default; zi: off)   // CAMERA FLY (v20261105a): ON
+          PerspCurve.set('exact');   // PERSPECTIVE CURVES (v20261211c): Exact
           if (scaleStrokesWithObject) { scaleStrokesWithObject = false; ScaleStyle.restore(); ScaleStyle.disarm(); syncStrokeWidthInputs(); }   // Scale Strokes: OFF (the widths put back, as the checkbox does)
           { const c = document.getElementById('scaleStrokesCb'); if (c) c.checked = false; }
 
